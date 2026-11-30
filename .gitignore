@@ -4,3 +4,12 @@ __pycache__/
 *.pyc
 ./venv
 venv/
+.pytest_cache/
+.ruff_cache/
+docs/
+
+# collecte : le contenu est produit par le collecteur, pas versionné
+articles_bruts/*
+!articles_bruts/.gitkeep
+logs/*
+!logs/.gitkeep

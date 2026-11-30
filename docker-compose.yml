@@ -16,17 +16,27 @@ services:
       interval: 10s
       retries: 5
 
-  # Python/pandas : job à la demande (Cronicle ou `docker compose run --rm ingest`)
+  # Collecteur RSS : service permanent, déclenché toutes les 30 min par Cronicle (POST http://ingest:8080/run).
+  # Port non publié : joignable uniquement depuis le réseau compose. État des sources : GET /status (503 si une dort).
   ingest:
     build: ./services/ingest
-    profiles: ["jobs"]
+    restart: unless-stopped
     environment:
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       FEEDS_FILE: /config/sources.yml
-      OUT_DIR: /data/bronze
-      SOURCES: ${SOURCES:-}  # vide = toutes les sources de config/sources.yml ; ex: SOURCES=lemonde,lefigaro
+      ARTICLES_DIR: /articles_bruts
+      LOG_FILE: /logs/collecte.jsonl
     volumes:
       - ./config:/config:ro
-      - ./data:/data
+      - ./articles_bruts:/articles_bruts
+      - ./logs:/logs
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 30s
+      retries: 3
 
   api:
     build: ./services/api
@@ -73,6 +83,7 @@ services:
     ports: ["3000:3000"]
     depends_on: [prometheus, postgres]
 
+  # Planificateur. Le planning n'est pas dans l'UI mais dans orchestration/cronicle/setup.py (idempotent).
   cronicle:
     image: soulteary/cronicle:latest  # image communautaire (pas d'image officielle) : à épingler
     restart: unless-stopped
@@ -82,8 +93,6 @@ services:
     volumes:
       - cronicledata:/opt/cronicle/data
       - cronicle_logs:/opt/cronicle/logs
-      - /var/run/docker.sock:/var/run/docker.sock  # pour lancer `docker compose run ingest`
-      - ./:/workspace
     ports: ["3012:3012"]
 
   uptime-kuma:
