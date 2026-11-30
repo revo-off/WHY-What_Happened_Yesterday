@@ -29,6 +29,16 @@ Le notebook [qualite.ipynb](qualite.ipynb) affiche le même rapport avec ses gra
 docker compose exec quality python -c "from src import job; print(job.executer())"   # lancer un contrôle à la main
 ```
 
+Après le contrôle qualité, Cronicle lance les **thèmes du jour** (service `themes`, événement `themes_du_jour`) :
+embeddings des articles des dernières 24 h (en cache), regroupement HDBSCAN paramétré par
+[config/clustering.yaml](config/clustering.yaml), nommage par mots-clés. Chaque run est tracé dans la table `runs`
+(données, modèle, paramètres, métriques, artefacts sous `data/gold/<run_id>/`).
+
+```bash
+docker compose exec themes python -m src.job                                                   # lancer un run à la main
+docker compose exec postgres psql -U why -d why -c "SELECT nom, taille, run_id FROM themes_courants ORDER BY taille DESC;"
+```
+
 | Service | URL |
 |---|---|
 | API FastAPI | http://localhost:8000/docs |

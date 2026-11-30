@@ -1,0 +1,133 @@
+"""Un run complet et tracé : articles de la fenêtre -> vecteurs -> groupes -> noms -> base + artefacts.
+
+    python -m src.job                              # fenêtre qui se termine maintenant
+    python -m src.job --fin 2026-11-30T12:00:00Z   # rejouer une fenêtre passée (sur le silver actuel)
+"""
+import argparse
+import hashlib
+import json
+import os
+import time
+import uuid
+from datetime import datetime, timezone
+from importlib.metadata import version
+from pathlib import Path
+
+import pandas as pd
+
+from . import cluster, data, embeddings, naming, store
+from . import config as C
+
+BIBLIOTHEQUES = ("fastembed", "onnxruntime", "scikit-learn", "numpy", "pandas")
+
+
+def log(**fields):
+    ligne = json.dumps({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), **fields}, ensure_ascii=False)
+    print(ligne, flush=True)
+    if C.LOG_FILE:
+        os.makedirs(os.path.dirname(C.LOG_FILE) or ".", exist_ok=True)
+        with open(C.LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write(ligne + "\n")
+
+
+def versions():
+    code = hashlib.sha256()
+    for p in sorted(Path(__file__).parent.glob("*.py")):
+        code.update(p.read_bytes().replace(b"\r\n", b"\n"))
+    return {**{b: version(b) for b in BIBLIOTHEQUES}, "code_sha256": code.hexdigest()[:12]}
+
+
+def derniere_qualite(path=None):
+    """Dernier résultat du contrôle qualité d'après son journal, ou {"ok": None} s'il est inconnu."""
+    path = Path(path or C.QUALITY_LOG)
+    if path.exists():
+        for ligne in reversed(path.read_text(encoding="utf-8").splitlines()):
+            evt = json.loads(ligne) if ligne.strip() else {}
+            if evt.get("evt") in ("qualite", "qualite_vide", "qualite_erreur"):
+                return {"ts": evt.get("ts"), "ok": bool(evt.get("ok")), "controles_ko": evt.get("controles_ko", []),
+                        "erreur": evt.get("erreur")}
+    return {"ok": None}
+
+
+def ecrire_artefacts(dossier, df, labels, themes, resume):
+    """entree.parquet, affectations.parquet, themes.json, run.json. Renvoie {nom: {chemin, sha256}}."""
+    dossier.mkdir(parents=True, exist_ok=True)
+    df[["id", "source", "lien", "titre", "extrait", "publie_le"]].to_parquet(dossier / "entree.parquet", index=False)
+    pd.DataFrame({"article_id": df["id"], "theme": labels}).to_parquet(dossier / "affectations.parquet", index=False)
+    (dossier / "themes.json").write_text(json.dumps(
+        [{"theme": t["theme"], "nom": t["nom"], "mots_cles": t["mots_cles"], "taille": len(t["articles"]),
+          "titres": [a[2] for a in t["articles"]]} for t in themes], ensure_ascii=False, indent=2), encoding="utf-8")
+    (dossier / "run.json").write_text(json.dumps(resume, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {p.name: {"chemin": p.as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+            for p in sorted(dossier.iterdir())}
+
+
+def executer(fin=None, conn=None, encodeur=None):
+    """Renvoie un résumé JSON-sérialisable ; ok=False si le run a échoué (la raison est dans la table runs)."""
+    if conn is None:
+        with store.connect() as c:
+            return executer(fin, c, encodeur)
+    t0 = time.monotonic()
+    fin = fin or datetime.now(timezone.utc)
+    run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:6]}"
+    store.init(conn)
+    store.ouvrir_run(conn, run_id, fin)
+    try:
+        cfg = C.charger()
+        qualite = derniere_qualite()
+        libs = versions()
+        store.noter(conn, run_id, parametres=cfg, versions=libs, qualite=qualite)
+
+        df, debut = data.charger_fenetre(C.SILVER_DIR, fin, cfg["fenetre_heures"])
+        entree = data.empreinte(df)
+        store.noter(conn, run_id, fenetre_debut=debut, nb_articles=len(df), hash_entree=entree)
+        minimum = cfg["regroupement"]["min_cluster_size"] * 2
+        if len(df) < minimum:
+            raise ValueError(f"{len(df)} article(s) dans la fenêtre, il en faut au moins {minimum}")
+
+        encodeur = encodeur or embeddings.Encodeur(cfg["embedding"]["modele"])
+        store.noter(conn, run_id, modele=encodeur.modele, modele_version=encodeur.version)
+        vecteurs, calcules = embeddings.vectoriser(df, encodeur, store.CachePostgres(conn))
+
+        labels = cluster.regrouper(vecteurs, cfg["regroupement"])
+        mesures = {**cluster.metriques(vecteurs, labels), "embeddings_calcules": calcules,
+                   "embeddings_en_cache": len(df) - calcules}
+        noms = naming.nommer(list(df["texte"]), labels, cfg["nommage"]["mots_cles"], cfg["nommage"]["mots_nom"])
+
+        themes = []
+        for c, info in noms.items():
+            articles = [(r.id, r.source, r.titre, r.lien, r.publie_le.to_pydatetime())
+                        for r in df[labels == c].itertuples()]
+            themes.append({"theme": c, **info, "articles": articles})
+        themes.sort(key=lambda t: -len(t["articles"]))
+
+        resume = {"run_id": run_id, "fenetre_debut": debut.isoformat(), "fenetre_fin": fin.isoformat(),
+                  "nb_articles": len(df), "hash_entree": entree, "modele": encodeur.modele,
+                  "modele_version": encodeur.version, "parametres": cfg, "versions": libs, "qualite": qualite,
+                  "metriques": mesures}
+        artefacts = ecrire_artefacts(Path(C.GOLD_DIR) / run_id, df, labels, themes, resume)
+        mesures["duree_s"] = round(time.monotonic() - t0, 1)
+        store.publier(conn, run_id, themes, metriques=mesures, artefacts=artefacts)
+    except Exception as ex:  # noqa: BLE001 - tout échec doit laisser une trace dans la table runs
+        erreur = f"{type(ex).__name__}: {ex}"
+        store.echec(conn, run_id, erreur)
+        log(evt="themes_erreur", niveau="ERROR", run_id=run_id, erreur=erreur)
+        return {"ok": False, "run_id": run_id, "erreur": erreur}
+    sortie = {"ok": True, "run_id": run_id, "nb_articles": len(df), **mesures}
+    log(evt="themes", **sortie)
+    return sortie
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Calcule les thèmes d'une fenêtre d'articles et trace le run.")
+    ap.add_argument("--fin", help="fin de la fenêtre, ISO 8601 (défaut : maintenant ; sans fuseau = UTC)")
+    args = ap.parse_args()
+    fin = None
+    if args.fin:
+        fin = datetime.fromisoformat(args.fin.replace("Z", "+00:00"))
+        fin = fin if fin.tzinfo else fin.replace(tzinfo=timezone.utc)
+    raise SystemExit(0 if executer(fin)["ok"] else 1)
+
+
+if __name__ == "__main__":
+    main()

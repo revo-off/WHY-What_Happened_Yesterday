@@ -64,6 +64,30 @@ services:
       interval: 30s
       retries: 3
 
+  # Thèmes du jour : vectorise, regroupe et nomme les articles propres des dernières 24 h, trace le run (table runs).
+  # Déclenché par Cronicle après le contrôle qualité (POST http://themes:8080/run). Port non publié.
+  themes:
+    build: ./services/themes
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SILVER_DIR: /data/silver
+      GOLD_DIR: /data/gold
+      CLUSTERING_FILE: /config/clustering.yaml
+      QUALITY_LOG: /logs/qualite.jsonl
+      LOG_FILE: /logs/themes.jsonl
+    volumes:
+      - ./config:/config:ro
+      - ./data:/data
+      - ./logs:/logs
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 30s
+      retries: 3
+
   api:
     build: ./services/api
     restart: unless-stopped

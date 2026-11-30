@@ -1,0 +1,15 @@
+# Paramètres du regroupement en thèmes. Le fichier entier est recopié dans runs.parametres à chaque exécution.
+fenetre_heures: 24
+
+embedding:
+  modele: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2   # multilingue, 384 dimensions, CPU
+
+regroupement:
+  algorithme: hdbscan          # nombre de groupes trouvé seul, articles isolés laissés en bruit
+  min_cluster_size: 3          # un thème = au moins 3 articles
+  min_samples: 2               # plus haut = plus prudent, donc plus de bruit
+  cluster_selection_method: leaf   # leaf : thèmes fins ; eom : gros groupes
+
+nommage:
+  mots_cles: 8                 # mots-clés conservés par thème
+  mots_nom: 3                  # les premiers forment le nom
