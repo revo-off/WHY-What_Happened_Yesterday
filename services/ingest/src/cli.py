@@ -43,7 +43,10 @@ def stats(root=None):
     root = root or ROOT
     if os.path.isdir(root):
         for s in sorted(os.listdir(root)):
-            print(f"{s:<16} {sum(f.endswith('.json') for f in os.listdir(os.path.join(root, s)))}")
+            path = os.path.join(root, s)
+            if not os.path.isdir(path):  # ex. .gitkeep à la racine
+                continue
+            print(f"{s:<16} {sum(f.endswith('.json') for f in os.listdir(path))}")
 
 
 def run_all(conn, root=None):
