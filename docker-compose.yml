@@ -25,14 +25,40 @@ services:
       TZ: ${TZ}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       FEEDS_FILE: /config/sources.yml
-      ARTICLES_DIR: /articles_bruts
+      ARTICLES_DIR: /data/bronze
       LOG_FILE: /logs/collecte.jsonl
     volumes:
       - ./config:/config:ro
-      - ./articles_bruts:/articles_bruts
+      - ./data:/data
       - ./logs:/logs
     depends_on:
       postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 30s
+      retries: 3
+
+  # Contrôle qualité : normalise, applique les règles R01-R11, écrit data/silver + rapports/, alerte par mail.
+  # Déclenché par Cronicle juste après chaque collecte (POST http://quality:8080/run). Port non publié.
+  quality:
+    build: ./services/quality
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      BRONZE_DIR: /data/bronze
+      SILVER_DIR: /data/silver
+      RAPPORTS_DIR: /rapports
+      FEEDS_FILE: /config/sources.yml
+      COLLECTE_LOG: /logs/collecte.jsonl
+      LOG_FILE: /logs/qualite.jsonl
+      ALERT_STATE: /logs/alerte_qualite.json
+      ALERT_MAIL_URL: ${ALERT_MAIL_URL:-}   # à renseigner dans .env ; vide = aucun mail envoyé
+      ALERT_MAIL_TO: ${ALERT_MAIL_TO:-}
+    volumes:
+      - ./config:/config:ro
+      - ./data:/data
+      - ./rapports:/rapports
+      - ./logs:/logs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
       interval: 30s

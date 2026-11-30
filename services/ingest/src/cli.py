@@ -8,7 +8,7 @@ import yaml
 from . import collector, db
 
 FEEDS = os.getenv("FEEDS_FILE", "/config/sources.yml")
-ROOT = os.getenv("ARTICLES_DIR", "/articles_bruts")
+ROOT = os.getenv("ARTICLES_DIR", "/data/bronze")
 
 
 def seed(conn, path=None):

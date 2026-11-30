@@ -9,7 +9,8 @@ venv/
 docs/
 
 # collecte : le contenu est produit par le collecteur, pas versionné
-articles_bruts/*
-!articles_bruts/.gitkeep
 logs/*
 !logs/.gitkeep
+# rapports de qualité : générés à chaque passage (archivés sur disque, pas dans git)
+rapports/*
+!rapports/.gitkeep

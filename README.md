@@ -8,7 +8,7 @@ docker compose up -d --build
 python orchestration/cronicle/setup.py   # une fois : planifie la collecte toutes les 30 min dans Cronicle (idempotent)
 ```
 
-La collecte tourne ensuite seule (service `ingest` + Cronicle, `restart: unless-stopped`) : items bruts JSON dans `articles_bruts/<source>/`,
+La collecte tourne ensuite seule (service `ingest` + Cronicle, `restart: unless-stopped`) : items bruts JSON dans `data/bronze/<source>/`,
 journaux JSON dans `logs/collecte.jsonl`, état des sources dans la table Postgres `sources`.
 
 ```bash
@@ -16,6 +16,17 @@ docker compose exec ingest python -m src.cli run          # lancer une collecte 
 docker compose exec ingest python -m src.cli status       # état par source ; code 2 si au moins une dort
 docker compose exec ingest python -m src.cli reactivate lemonde   # réveiller une source mise en sommeil (3 échecs de suite)
 docker compose exec ingest python -m src.cli stats        # articles par source
+```
+
+Dès qu'une collecte est terminée, Cronicle lance le **contrôle qualité** (service `quality`, événement `qualite_donnees`) :
+normalisation, règles d'exclusion R01–R11, `data/silver/articles_propres.parquet` + `rejets.parquet`, rapport
+`rapports/qualite-AAAA-MM-JJ.md`, métriques sur `quality:8080/metrics` (scrapées par Prometheus), et **mail** si un contrôle
+de données est faux. Pour activer le mail, renseigner dans `.env` : `ALERT_MAIL_URL` (URL qui envoie le mail, reçoit un POST JSON
+`{"to","subject","text"}`) et `ALERT_MAIL_TO`, puis `docker compose up -d quality`. Sans URL, aucun mail n'est envoyé.
+Le notebook [qualite.ipynb](qualite.ipynb) affiche le même rapport avec ses graphiques.
+
+```bash
+docker compose exec quality python -c "from src import job; print(job.executer())"   # lancer un contrôle à la main
 ```
 
 | Service | URL |

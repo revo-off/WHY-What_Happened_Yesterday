@@ -1,0 +1,183 @@
+"""Contrôles, alerte mail et exécution complète sur des dossiers temporaires (aucun réseau, aucune base)."""
+import json
+from datetime import datetime, timezone
+
+import pandas as pd
+import pytest
+
+from src import alert, checks, job, pipeline, report
+from src import config as C
+
+PUBLIE = "2026-11-30T09:00:00+00:00"
+RECUPERE = "2026-11-30T10:00:00+00:00"
+
+
+def item(source, n, titre=None, publie=PUBLIE, **extra):
+    return {"id": f"{source}{n}", "source": source, "lien": f"https://{source}.fr/article-{n}",
+            # mots tous distincts d'un item à l'autre : sinon R11 (titres proches) les prendrait pour des doublons
+            "titre": titre or f"Sujet {source}{n} " + " ".join(f"{source}{n}mot{k}" for k in range(6)),
+            "resume": "Un extrait.", "publie_le": publie, "recupere_le": RECUPERE, "rubrique": None, **extra}
+
+
+@pytest.fixture
+def monde(tmp_path, monkeypatch):
+    """Un bronze, un journal de collecte frais, une config de sources : tout dans tmp_path."""
+    bronze = tmp_path / "data" / "bronze"
+    cfg = {"BRONZE_DIR": bronze, "SILVER_DIR": tmp_path / "data" / "silver", "RAPPORTS_DIR": tmp_path / "rapports",
+           "COLLECTE_LOG": tmp_path / "logs" / "collecte.jsonl", "LOG_FILE": tmp_path / "logs" / "qualite.jsonl",
+           "ALERT_STATE": tmp_path / "logs" / "alerte.json", "FEEDS_FILE": tmp_path / "sources.yml"}
+    for k, v in cfg.items():
+        monkeypatch.setattr(C, k, str(v))
+    monkeypatch.setattr(C, "ALERT_MAIL_URL", "")
+    monkeypatch.setattr(C, "ALERT_MAIL_TO", "equipe@exemple.fr")
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "collecte.jsonl").write_text(
+        json.dumps({"evt": "run", "ts": datetime.now(timezone.utc).isoformat(), "sources": 2, "echecs": 0}) + "\n", encoding="utf-8")
+    (tmp_path / "sources.yml").write_text(
+        "feeds:\n  - {id: a, name: A, url: 'https://a/rss'}\n  - {id: b, name: B, url: 'https://b/rss'}\n", encoding="utf-8")
+
+    def ecrire(items):
+        for it in items:
+            d = bronze / it["source"]
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{it['id']}.json").write_text(json.dumps(it, ensure_ascii=False), encoding="utf-8")
+
+    ecrire([item("a", 1), item("a", 2), item("b", 1), item("b", 2, publie="2026-12-05T09:00:00+00:00")])  # b2 : date future
+    return tmp_path, ecrire
+
+
+# --- exécution complète ------------------------------------------------------------------------
+
+
+def test_executer_de_bout_en_bout(monde):
+    tmp, _ = monde
+
+    res = job.executer()
+
+    assert res["ok"] is True and res["alerte"] == "aucun_probleme"
+    assert (res["entres"], res["gardes"], res["rejetes"]) == (4, 3, 1)
+    assert res["rejets_par_regle"] == {"R06_date_future": 1}
+    propres = pd.read_parquet(tmp / "data" / "silver" / "articles_propres.parquet")
+    rejets = pd.read_parquet(tmp / "data" / "silver" / "rejets.parquet")
+    assert len(propres) == 3 and rejets["regle"].tolist() == ["R06_date_future"]
+    assert (tmp / "rapports" / "qualite-2026-11-30.md").read_text(encoding="utf-8").startswith("# Rapport de qualité")
+
+
+def test_sorties_ne_contiennent_aucune_donnee_personnelle(monde):
+    tmp, ecrire = monde
+    ecrire([item("a", 9, payload={"author": "Jeanne Dupont"})])
+
+    job.executer()
+
+    propres = pd.read_parquet(tmp / "data" / "silver" / "articles_propres.parquet")
+    assert list(propres.columns) == ["id", "source", "lien", "titre", "extrait", "publie_le", "brut_path"]
+    assert "Jeanne Dupont" not in propres.to_json()
+
+
+def test_tracabilite_d_un_article_propre_vers_son_brut(monde):
+    tmp, _ = monde
+    _, df, _, _ = pipeline.traiter()
+
+    trace = pipeline.tracer(df, "a1", base=tmp / "data")
+
+    assert trace["brut_path"] == "bronze/a/a1.json"
+    assert trace["brut"]["lien"] == "https://a.fr/article-1"
+
+
+def test_bronze_vide_n_est_pas_ok(monde):
+    tmp, _ = monde
+    for p in (tmp / "data" / "bronze").rglob("*.json"):
+        p.unlink()
+    assert job.executer()["ok"] is False
+
+
+# --- contrôles ---------------------------------------------------------------------------------
+
+
+def _etat():
+    _, df, touches, _ = pipeline.traiter()
+    return df, report.statistiques(df, touches)
+
+
+def test_source_muette_est_detectee(monde):
+    df, st = _etat()
+    res = checks.controles(df, st, {"ts": datetime.now(timezone.utc).isoformat(), "echecs": 0},
+                           configurees={"a", "b", "c"})
+    muette = next(c for c in res if c["contrôle"].startswith("Aucune source muette"))
+    assert not muette["ok"] and muette["détail"] == "c"
+
+
+def test_taux_de_rejet_trop_haut_est_detecte(monde):
+    _, ecrire = monde
+    ecrire([item("z", n, publie="2026-12-05T09:00:00+00:00") for n in range(5)])   # 100 % de dates futures
+    df, st = _etat()
+    res = checks.controles(df, st, {"ts": datetime.now(timezone.utc).isoformat(), "echecs": 0}, configurees={"a", "b"})
+    taux = next(c for c in res if c["contrôle"].startswith("Taux de rejet"))
+    assert not taux["ok"] and taux["détail"] == "z"
+
+
+def test_collecte_perimee_ou_absente(monde):
+    df, st = _etat()
+    vieux = checks.controles(df, st, {"ts": "2026-11-30T05:00:00+00:00", "echecs": 0}, configurees={"a", "b"},
+                             maintenant=datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc))
+    assert not next(c for c in vieux if c["contrôle"].startswith("Fraîcheur"))["ok"]
+    absent = checks.controles(df, st, None, configurees={"a", "b"})
+    assert not next(c for c in absent if c["contrôle"] == "La collecte a tourné")["ok"]
+
+
+# --- alerte mail -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mails(monkeypatch):
+    envoyes = []
+    monkeypatch.setattr(alert, "envoyer", lambda sujet, corps: envoyes.append((sujet, corps)))
+    monkeypatch.setattr(C, "ALERT_MAIL_URL", "https://mail.exemple/send")
+    return envoyes
+
+
+def _ko(*noms):
+    return [{"contrôle": n, "valeur": 1, "seuil": 0, "ok": False, "détail": "d"} for n in noms]
+
+
+def test_pas_de_mail_sans_url(monde):
+    df, st = _etat()
+    assert alert.alerter(_ko("Aucune date future"), st, "2026-11-30") == "non_configure"
+
+
+def test_mail_envoye_puis_pas_de_renvoi_du_meme_probleme(monde, mails):
+    df, st = _etat()
+    maintenant = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+
+    assert alert.alerter(_ko("Aucune date future"), st, "2026-11-30", maintenant=maintenant) == "envoye"
+    assert alert.alerter(_ko("Aucune date future"), st, "2026-11-30", maintenant=maintenant) == "deja_signale"
+
+    assert len(mails) == 1
+    sujet, corps = mails[0]
+    assert "1 contrôle(s) en échec" in sujet and "Aucune date future" in corps
+
+
+def test_mail_renvoye_si_le_probleme_change_ou_apres_24h_ou_apres_retour_a_la_normale(monde, mails):
+    df, st = _etat()
+    t0 = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+    alert.alerter(_ko("A"), st, "j", maintenant=t0)
+
+    assert alert.alerter(_ko("A", "B"), st, "j", maintenant=t0) == "envoye"                    # l'ensemble a changé
+    assert alert.alerter(_ko("A", "B"), st, "j", maintenant=t0.replace(day=1, month=12)) == "envoye"   # > 24 h
+    assert alert.alerter([], st, "j", maintenant=t0) == "aucun_probleme"                       # tout va bien
+    assert alert.alerter(_ko("A", "B"), st, "j", maintenant=t0) == "envoye"                    # récidive
+    assert len(mails) == 4
+
+
+def test_echec_d_envoi_ne_plante_pas_et_ne_memorise_pas(monde, monkeypatch):
+    df, st = _etat()
+    monkeypatch.setattr(C, "ALERT_MAIL_URL", "https://mail.exemple/send")
+
+    def casse(*a):
+        raise RuntimeError("HTTP 500")
+
+    monkeypatch.setattr(alert, "envoyer", casse)
+    assert alert.alerter(_ko("A"), st, "j").startswith("echec_envoi")
+    monkeypatch.setattr(alert, "envoyer", lambda *a: None)
+    assert alert.alerter(_ko("A"), st, "j") == "envoye"      # pas « déjà signalé » : le premier mail n'était pas parti

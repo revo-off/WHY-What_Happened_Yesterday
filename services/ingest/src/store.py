@@ -1,4 +1,4 @@
-"""Stockage brut : un fichier JSON par item sous articles_bruts/<source>/<id>.json.
+"""Stockage brut : un fichier JSON par item sous data/bronze/<source>/<id>.json.
 
 L'identifiant est sha1(source + lien normalisé) : la clé naturelle (source, lien) est donc portée par le
 nom de fichier, et un item déjà présent n'est jamais réécrit (idempotence sans base à synchroniser).
