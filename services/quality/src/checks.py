@@ -22,17 +22,6 @@ def sources_configurees(path=None):
         return set()
 
 
-def sources_sans_date(path=None):
-    """Sources dont le flux ne fournit aucune date (`sans_date: true`) : R07 les rejette, on ne les juge pas sur ce critère."""
-    try:
-        import yaml
-
-        feeds = yaml.safe_load(Path(path or C.FEEDS_FILE).read_text(encoding="utf-8"))["feeds"]
-        return {f["id"] for f in feeds if f.get("sans_date")}
-    except Exception:  # noqa: BLE001
-        return set()
-
-
 def controle(nom, valeur, seuil, ok, detail=""):
     return {"contrôle": nom, "valeur": valeur, "seuil": seuil, "ok": bool(ok), "détail": detail}
 
@@ -48,12 +37,10 @@ def controles(df, stats, dernier, configurees=None, maintenant=None):
     n_dup = int(propres.duplicated(["source", "lien"]).sum())
     n_liens = int((~propres["lien"].fillna("").str.match(r"https?://")).sum())
     n_long = int((propres["resume"].fillna("").str.len() > C.EXTRAIT_MAX).sum())
-    sans_date = sources_sans_date()
-    jugees = par_source[~par_source.index.isin(sans_date)]
-    trop_rejetees = jugees.index[jugees["taux_rejet"] > C.TAUX_REJET_MAX].tolist()
+    trop_rejetees = par_source.index[par_source["taux_rejet"] > C.TAUX_REJET_MAX].tolist()
     configurees = configurees if configurees is not None else (sources_configurees() or set(df["source"]))
-    muettes = sorted(configurees - sans_date - set(propres["source"]))
-    taux_max = jugees["taux_rejet"].max() if len(jugees) else 0.0
+    muettes = sorted(configurees - set(propres["source"]))
+    taux_max = par_source["taux_rejet"].max() if len(par_source) else 0.0
 
     res = [
         controle("Aucune date future", n_futur, 0, n_futur == 0),

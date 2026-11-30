@@ -73,3 +73,13 @@ def test_doublons_approx_respecte_le_seuil_et_la_fenetre():
         ("d", t0 + timedelta(days=5), N.mots(titre)),  # hors fenêtre de 48 h
     ])
     assert dups == {"b": "a"}
+
+
+def test_date_depuis_lien():
+    from src.normalize import date_depuis_lien
+
+    d = date_depuis_lien("https://www.leparisien.fr/oise-60/titre-29-11-2026-HHV6MFXLF5CD.php")
+    assert (d.year, d.month, d.day) == (2026, 11, 29) and str(d.tz) == "UTC"
+    assert date_depuis_lien("https://www.lemonde.fr/politique/article/2026/11/29/titre_123.html") is None
+    assert date_depuis_lien("https://x.fr/titre-31-02-2026-ABC.php") is None  # date impossible
+    assert date_depuis_lien(None) is None

@@ -10,7 +10,7 @@ feeds:
 
   - {id: ouestfrance, name: Ouest-France, scope: regional, region: ouest, status: ok, url: "https://www.ouest-france.fr/rss/une"}
   - {id: sudouest, name: Sud Ouest, scope: regional, region: sud-ouest, status: ok, url: "https://www.sudouest.fr/rss.xml"}
-  - {id: leparisien, name: Le Parisien, scope: regional, region: paris, status: ok, sans_date: true, url: "https://feeds.leparisien.fr/leparisien/rss"}
+  - {id: leparisien, name: Le Parisien, scope: regional, region: paris, status: ok, url: "https://feeds.leparisien.fr/leparisien/rss"}
   - {id: ladepeche, name: La Dépêche, scope: regional, region: sud, status: ok, url: "https://www.ladepeche.fr/rss.xml"}
   - {id: union-marne, name: L'Union Marne, scope: regional, region: nord-est, status: ok, url: "https://www.lunion.fr/rss/112/cible_principale"}
   - {id: union-aisne, name: L'Union Aisne, scope: regional, region: nord-est, status: ok, url: "https://www.lunion.fr/rss/120/cible_principale"}

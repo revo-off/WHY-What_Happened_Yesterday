@@ -1,6 +1,8 @@
 """Normalisation : une fonction pure par transformation (chacune est testée dans tests/test_normalize.py)."""
 import html
 import re
+
+import pandas as pd
 import unicodedata
 from datetime import datetime, timezone
 
@@ -79,3 +81,18 @@ def cle_titre(s):
 def jaccard(a, b):
     a, b = set(a), set(b)
     return len(a & b) / len(a | b) if a | b else 0.0
+
+
+_DATE_LIEN = re.compile(r"-(\d{2})-(\d{2})-(\d{4})-[A-Za-z0-9]+\.php(?:[?#].*)?$")
+
+
+def date_depuis_lien(lien):
+    """Date (jour seul, minuit UTC) lue dans le lien fourni par le flux, ex. «...-30-11-2026-ZKSV.php» (Le Parisien).
+    On lit l'URL déjà dans le flux, on ne visite aucune page. None si le motif est absent ou la date impossible."""
+    m = _DATE_LIEN.search(lien) if isinstance(lien, str) else None
+    if not m:
+        return None
+    try:
+        return pd.Timestamp(year=int(m[3]), month=int(m[2]), day=int(m[1]), tz="UTC")
+    except ValueError:
+        return None

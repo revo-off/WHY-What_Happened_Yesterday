@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config as C
-from .normalize import borner, corriger_encodage, normaliser_texte, vers_utc
+from .normalize import borner, corriger_encodage, date_depuis_lien, normaliser_texte, vers_utc
 from .rules import appliquer_regles
 
 COLONNES_BRUT = ("id", "source", "lien", "titre", "resume", "publie_le", "recupere_le", "rubrique")
@@ -33,6 +33,9 @@ def preparer(brut):
         "recupere_utc": pd.to_datetime(brut["recupere_le"].map(vers_utc), utc=True, errors="coerce"),
         "brut_path": brut["brut_path"],
     })
+    # flux sans date (Le Parisien) : jour lu dans le lien du flux, uniquement quand publie_le est absent
+    manque = df["publie_utc"].isna()
+    df.loc[manque, "publie_utc"] = pd.to_datetime(df.loc[manque, "lien"].map(date_depuis_lien), utc=True, errors="coerce")
     repares = sum(corriger_encodage(t) != t or corriger_encodage(r) != r for t, r in zip(brut["titre"], brut["resume"]))
     return df, int(repares)
 

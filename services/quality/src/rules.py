@@ -53,7 +53,7 @@ REGLES_LIGNE = [
     {"id": "R07_sans_date", "nom": "Date absente ou illisible",
      "ecarte": "publie_le manquant ou impossible à lire",
      "pourquoi": "sans date, on ne peut pas dire si l'article est « d'hier »",
-     "exemple": {"publie_utc": pd.NaT}, "affiche": "(aucune date dans le flux — ex. Le Parisien)", "test": lambda r: pd.isna(r["publie_utc"])},
+     "exemple": {"publie_utc": pd.NaT}, "affiche": "(ni date dans le flux, ni date dans le lien)", "test": lambda r: pd.isna(r["publie_utc"])},
     {"id": "R06_date_future", "nom": "Date dans le futur",
      "ecarte": "date de publication postérieure de plus de TOLERANCE_FUTUR à l'heure de collecte",
      "pourquoi": "horloge ou flux défaillant : la date ne peut pas être vraie",
