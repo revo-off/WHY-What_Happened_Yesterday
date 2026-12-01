@@ -2,6 +2,10 @@
 
     python -m src.job                              # fenêtre qui se termine maintenant
     python -m src.job --fin 2026-11-30T12:00:00Z   # rejouer une fenêtre passée (sur le silver actuel)
+    python -m src.job --candidat                   # essayer clustering.yaml comme nouvelle version, sans publier
+
+Le modèle est celui qui porte l'alias « champion » dans le Model Registry de MLflow. Tant qu'aucun champion
+n'existe, les paramètres de config/clustering.yaml sont utilisés et le premier run « valide » l'enregistre.
 """
 import argparse
 import hashlib
@@ -15,10 +19,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import cluster, data, embeddings, naming, store, titres
+from . import analyse, controle, data, embeddings, registre, store, suivi
 from . import config as C
 
-BIBLIOTHEQUES = ("fastembed", "onnxruntime", "scikit-learn", "numpy", "pandas")
+BIBLIOTHEQUES = ("fastembed", "onnxruntime", "scikit-learn", "numpy", "pandas", "mlflow")
 
 
 def log(**fields):
@@ -65,21 +69,30 @@ def ecrire_artefacts(dossier, df, labels, themes, resume):
             for p in sorted(dossier.iterdir())}
 
 
-def executer(fin=None, conn=None, encodeur=None):
-    """Renvoie un résumé JSON-sérialisable ; ok=False si le run a échoué (la raison est dans la table runs)."""
+def executer(fin=None, conn=None, encodeur=None, candidat=False):
+    """Renvoie un résumé JSON-sérialisable ; ok=False si le run a échoué (la raison est dans la table runs).
+    candidat : calcule avec clustering.yaml une nouvelle version, enregistrée sans être publiée."""
     if conn is None:
         with store.connect() as c:
-            return executer(fin, c, encodeur)
+            return executer(fin, c, encodeur, candidat)
     t0 = time.monotonic()
     fin = fin or datetime.now(timezone.utc)
     run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:6]}"
     store.init(conn)
     store.ouvrir_run(conn, run_id, fin)
     try:
-        cfg = C.charger()
+        champion = registre.version_de("champion")
+        if candidat and champion is None:
+            raise ValueError("aucun champion : un premier run « valide » doit d'abord enregistrer le modèle")
+        # production : le modèle du registre que ce run applique ; absent pour un essai ou avant le premier champion
+        production = registre.charger() if champion and not candidat else None
+        contenu = registre.contenu(production) if production else None
+        version_registre = str(champion.version) if production else None
+        cfg = contenu["parametres"] if production else C.charger()
         qualite = derniere_qualite()
         libs = versions()
-        store.noter(conn, run_id, parametres=cfg, versions=libs, qualite=qualite)
+        store.noter(conn, run_id, parametres=cfg, versions=libs, qualite=qualite,
+                    version_registre=version_registre, candidat=candidat, publie=not candidat)
 
         df, debut = data.charger_fenetre(C.SILVER_DIR, fin, cfg["fenetre_heures"])
         entree = data.empreinte(df)
@@ -90,16 +103,24 @@ def executer(fin=None, conn=None, encodeur=None):
 
         encodeur = encodeur or embeddings.Encodeur(cfg["embedding"]["modele"])
         store.noter(conn, run_id, modele=encodeur.modele, modele_version=encodeur.version)
+        if production and encodeur.cle != contenu["modele"]:
+            raise ValueError(f"embeddings chargés « {encodeur.cle} » différents de ceux de la version "
+                             f"{version_registre} « {contenu['modele']} » : proposer une nouvelle version")
         vecteurs, calcules = embeddings.vectoriser(df, encodeur, store.CachePostgres(conn))
 
-        labels = cluster.regrouper(vecteurs, cfg["regroupement"])
-        mesures = {**cluster.metriques(vecteurs, labels), "embeddings_calcules": calcules,
-                   "embeddings_en_cache": len(df) - calcules}
-        noms = naming.nommer(list(df["texte"]), labels, cfg["nommage"]["mots_cles"], cfg["nommage"]["mots_nom"])
+        predits = registre.predire(production, vecteurs) if production else None
+        res = analyse.analyser(df, vecteurs, cfg, predits)
+        labels, noms, fiches = res["labels"], res["noms"], res["fiches"]
+        mesures = {**res["mesures"], "embeddings_calcules": calcules, "embeddings_en_cache": len(df) - calcules}
 
-        fiches = titres.habiller(df, labels, vecteurs, noms, C.noms_sources(), cfg["nommage"])
-        mesures.update(themes_mixtes=sum(f["mixte"] for f in fiches.values()),
-                       coherence_moyenne=round(sum(f["coherence"] for f in fiches.values()) / max(len(fiches), 1), 3))
+        historique = store.historique_derive(conn, version_registre, fin) if production else []
+        bilan = controle.verifier(df, vecteurs, mesures, contenu["reference"] if production else None,
+                                  historique, fin)
+        publie = bilan.pop("publier") and not candidat
+        # nouvelle version : la candidate demandée, ou le premier champion au premier run validé
+        amorcage = champion is None and bilan["verdict"] == "valide"
+        inscription = {"parametres": cfg, "modele": encodeur.cle,
+                       "reference": controle.reference(df, vecteurs, mesures)} if candidat or amorcage else None
         themes = []
         for c, info in noms.items():
             articles = [(r.id, r.source, r.titre, r.lien, r.publie_le.to_pydatetime())
@@ -110,29 +131,44 @@ def executer(fin=None, conn=None, encodeur=None):
         resume = {"run_id": run_id, "fenetre_debut": debut.isoformat(), "fenetre_fin": fin.isoformat(),
                   "nb_articles": len(df), "hash_entree": entree, "modele": encodeur.modele,
                   "modele_version": encodeur.version, "parametres": cfg, "versions": libs, "qualite": qualite,
-                  "metriques": mesures}
+                  "metriques": mesures, "candidat": candidat, "verdict": bilan["verdict"], "publie": publie,
+                  "controle": bilan}
+        mlflow_run_id, nouvelle = suivi.tracer(run_id, cfg, encodeur.cle, mesures, bilan, version_registre,
+                                               candidat, publie, inscription)
+        version_registre = nouvelle or version_registre
+        resume.update(version_registre=version_registre, mlflow_run_id=mlflow_run_id)
         artefacts = ecrire_artefacts(Path(C.GOLD_DIR) / run_id, df, labels, themes, resume)
         mesures["duree_s"] = round(time.monotonic() - t0, 1)
-        store.publier(conn, run_id, themes, metriques=mesures, artefacts=artefacts)
+        store.publier(conn, run_id, themes, metriques=mesures, artefacts=artefacts,
+                      version_registre=version_registre, mlflow_run_id=mlflow_run_id, verdict=bilan["verdict"],
+                      controle=bilan, publie=publie)
+        if amorcage:  # après la publication : le champion désigne toujours un run abouti
+            registre.promouvoir(nouvelle, "amorçage automatique")
     except Exception as ex:  # noqa: BLE001 - tout échec doit laisser une trace dans la table runs
         erreur = f"{type(ex).__name__}: {ex}"
         store.echec(conn, run_id, erreur)
         log(evt="themes_erreur", niveau="ERROR", run_id=run_id, erreur=erreur)
         return {"ok": False, "run_id": run_id, "erreur": erreur}
-    sortie = {"ok": True, "run_id": run_id, "nb_articles": len(df), **mesures}
+    sortie = {"ok": True, "run_id": run_id, "nb_articles": len(df), **mesures, "version": version_registre,
+              "verdict": bilan["verdict"], "raison": bilan["raison"], "publie": publie}
     log(evt="themes", **sortie)
+    if bilan["verdict"] in ("recale", "revue"):
+        log(evt=f"themes_{bilan['verdict']}", niveau="WARNING", run_id=run_id, version=version_registre,
+            raison=bilan["raison"])
     return sortie
 
 
 def main():
     ap = argparse.ArgumentParser(description="Calcule les thèmes d'une fenêtre d'articles et trace le run.")
     ap.add_argument("--fin", help="fin de la fenêtre, ISO 8601 (défaut : maintenant ; sans fuseau = UTC)")
+    ap.add_argument("--candidat", action="store_true",
+                    help="essayer clustering.yaml comme nouvelle version du modèle (non publiée)")
     args = ap.parse_args()
     fin = None
     if args.fin:
         fin = datetime.fromisoformat(args.fin.replace("Z", "+00:00"))
         fin = fin if fin.tzinfo else fin.replace(tzinfo=timezone.utc)
-    raise SystemExit(0 if executer(fin)["ok"] else 1)
+    raise SystemExit(0 if executer(fin, candidat=args.candidat)["ok"] else 1)
 
 
 if __name__ == "__main__":

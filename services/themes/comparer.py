@@ -30,20 +30,10 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.metrics import adjusted_rand_score
 
 from src import cluster, data, embeddings, naming
 from src import config as C
-
-
-class SansCache:
-    """La comparaison recalcule les vecteurs : elle n'a pas besoin de Postgres."""
-
-    def lire(self, cle, ids):
-        return {}
-
-    def ecrire(self, cle, lignes):
-        pass
+from src.evaluation import stabilite
 
 
 def parametres():
@@ -128,17 +118,6 @@ def part_multi_sources(sources, labels):
     return float(np.mean([n >= 2 for n in nb])) if nb else float("nan")
 
 
-def stabilite(fonction, textes, vecteurs, reference, essais):
-    """On retire 10 % des articles au hasard et on regroupe à nouveau. Le bruit compte comme une classe."""
-    hasard = np.random.default_rng(0)  # mêmes tirages pour toutes les approches
-    scores = []
-    for _ in range(essais):
-        garde = np.sort(hasard.choice(len(textes), int(len(textes) * 0.9), replace=False))
-        labels = fonction([textes[i] for i in garde], vecteurs[garde])
-        scores.append(adjusted_rand_score(reference[garde], labels))
-    return float(np.mean(scores)) if scores else float("nan")
-
-
 def mesurer(nom, fonction, df, vecteurs, essais_stabilite):
     textes = list(df["texte"])
     t0 = time.perf_counter()
@@ -196,7 +175,7 @@ def main():
     for numero, modele in enumerate(args.modele or [cfg["embedding"]["modele"]], 1):
         encodeur = embeddings.Encodeur(modele)
         t0 = time.perf_counter()
-        vecteurs, _ = embeddings.vectoriser(df, encodeur, SansCache())
+        vecteurs, _ = embeddings.vectoriser(df, encodeur, embeddings.SansCache())
         print(f"\nModèle {numero} : {encodeur.cle}\n  {vecteurs.shape[1]} dimensions, "
               f"{time.perf_counter() - t0:.1f} s pour vectoriser")
         for nom, fonction in approches(cfg["regroupement"], args.grille):

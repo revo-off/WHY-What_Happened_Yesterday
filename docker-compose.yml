@@ -25,10 +25,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       FEEDS_FILE: /config/sources.yml
       ARTICLES_DIR: /data/bronze
-      LOG_FILE: /data/logs/collecte.jsonl
+      LOG_FILE: /logs/collecte.jsonl
     volumes:
       - ./config:/config:ro
       - ./data:/data
+      - ./logs:/logs
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
@@ -47,19 +48,39 @@ services:
       SILVER_DIR: /data/silver
       RAPPORTS_DIR: /data/rapports
       FEEDS_FILE: /config/sources.yml
-      COLLECTE_LOG: /data/logs/collecte.jsonl
-      LOG_FILE: /data/logs/qualite.jsonl
-      ALERT_STATE: /data/logs/alerte_qualite.json
+      COLLECTE_LOG: /logs/collecte.jsonl
+      LOG_FILE: /logs/qualite.jsonl
+      ALERT_STATE: /logs/alerte_qualite.json
       RESEND_API_KEY: ${RESEND_API_KEY:-}   # à renseigner dans .env ; vide = aucun mail envoyé
       ALERT_MAIL_FROM: ${ALERT_MAIL_FROM:-}
       ALERT_MAIL_TO: ${ALERT_MAIL_TO:-}
     volumes:
       - ./config:/config:ro
       - ./data:/data
+      - ./logs:/logs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
       interval: 30s
       retries: 3
+
+  # Suivi et registre des modèles : runs, métriques, artefacts, versions et alias. Base « mlflow » dans Postgres.
+  # Pas d'authentification : le port n'est ouvert que sur la machine hôte.
+  mlflow:
+    build: ./services/mlflow
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - mlartifacts:/mlartifacts
+    ports: ["127.0.0.1:5000:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 15s
+      retries: 10
+      start_period: 60s
 
   # Thèmes du jour : vectorise, regroupe, titre et décrit (sans LLM) les articles propres des dernières 24 h, trace le run (table runs).
   # Déclenché par Cronicle après le contrôle qualité (POST http://themes:8080/run). Port non publié.
@@ -73,13 +94,21 @@ services:
       GOLD_DIR: /data/gold
       CLUSTERING_FILE: /config/clustering.yaml
       FEEDS_FILE: /config/sources.yml           # noms lisibles des sources dans les descriptions de thèmes
-      QUALITY_LOG: /data/logs/qualite.jsonl
-      LOG_FILE: /data/logs/themes.jsonl
+      QUALITY_LOG: /logs/qualite.jsonl
+      LOG_FILE: /logs/themes.jsonl
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_HTTP_REQUEST_TIMEOUT: "30"         # serveur injoignable : le run échoue vite, les thèmes précédents restent
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"
+      EVALUATION_FILE: /config/evaluation.yaml  # seuils d'évaluation et règle de dérive
+      EVAL_DIR: /eval
     volumes:
       - ./config:/config:ro
       - ./data:/data
+      - ./logs:/logs
+      - ./eval:/eval                            # fenêtre figée et échantillon relu (versionnés)
     depends_on:
       postgres: {condition: service_healthy}
+      mlflow: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
       interval: 30s
@@ -156,3 +185,4 @@ volumes:
   cronicledata:
   cronicle_logs:
   kumadata:
+  mlartifacts:

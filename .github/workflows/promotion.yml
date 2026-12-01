@@ -1,0 +1,76 @@
+name: Promotion du modèle
+
+# Déclenché à la main (Actions -> Promotion du modèle -> Run workflow).
+#   promouvoir : la version devient champion seulement si son évaluation passe tous les seuils
+#   retour     : le champion redevient la version précédente (alias precedent)
+# Le job « appliquer » s'exécute sur la machine qui héberge la pile (runner auto-hébergé, étiquette « why ») :
+# un runner GitHub ne peut pas joindre ce serveur MLflow. Installation et précautions : docs/mlops.md.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action sur le registre"
+        type: choice
+        options: [promouvoir, retour]
+        default: promouvoir
+      version:
+        description: "Version à promouvoir : numéro ou « candidat » (ignorée pour un retour)"
+        type: string
+        default: candidat
+
+concurrency:
+  group: promotion-modele
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    name: Tests du circuit et seuils
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/themes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/themes/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      # retour arrière testé, puis seuils sur l'échantillon versionné : un échec bloque l'action
+      - run: pytest -v -rs tests/test_promotion.py tests/test_echantillon.py
+
+  appliquer:
+    name: ${{ inputs.action }} (serveur MLflow)
+    needs: verifier
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, why]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Promouvoir si l'évaluation passe les seuils
+        if: inputs.action == 'promouvoir'
+        shell: powershell
+        env:
+          VERSION: ${{ inputs.version }}
+          PAR: ci:${{ github.actor }}
+        run: |
+          if ($env:VERSION -notmatch '^(candidat|[0-9]+)$') { throw "version invalide : $env:VERSION" }
+          docker exec why-themes-1 python -m src.promotion $env:VERSION --par $env:PAR
+
+      - name: Retour arrière
+        if: inputs.action == 'retour'
+        shell: powershell
+        env:
+          PAR: ci:${{ github.actor }}
+        run: docker exec why-themes-1 python -m src.registre retour --par $env:PAR
+
+      - name: Joindre la fiche modèle à la version en service
+        shell: powershell
+        run: |
+          docker cp docs/fiche-modele.md why-themes-1:/tmp/fiche-modele.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          docker exec why-themes-1 python -m src.registre decrire champion --fiche /tmp/fiche-modele.md

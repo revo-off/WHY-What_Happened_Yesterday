@@ -1,4 +1,7 @@
-# Paramètres du regroupement en thèmes. Le fichier entier est recopié dans runs.parametres à chaque exécution.
+# Paramètres PROPOSÉS pour le regroupement. En production, le pipeline charge le modèle « champion » du Model
+# Registry de MLflow : modifier ce fichier ne change rien tant qu'une nouvelle version n'est pas promue
+# (python -m src.job --candidat, puis python -m src.registre promouvoir N --par "Nom"). Voir docs/mlops.md.
+# Le tout premier run « valide » enregistre ce fichier comme première version.
 fenetre_heures: 24
 
 embedding:

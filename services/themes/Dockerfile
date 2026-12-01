@@ -7,5 +7,6 @@ ENV FASTEMBED_CACHE_PATH=/opt/models
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
 COPY src/ ./src/
 COPY comparer.py requirements-compare.txt ./
-ENV PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1
+ENV PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 MLFLOW_DISABLE_TELEMETRY=true MLFLOW_DISABLE_AGENT_HINT=1 \
+    MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
 CMD ["python", "-m", "src.server"]

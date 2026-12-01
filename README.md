@@ -53,11 +53,13 @@ si le service répond `"ok": false` (contrôle de données faux, run en échec).
 ## Organisation
 
 ```
-config/      sources.yml (flux RSS), clustering.yaml (réglages des thèmes)
-data/        bronze/ silver/ gold/ rapports/ logs/    (produit par le pipeline, non versionné)
+config/      sources.yml (flux RSS), clustering.yaml (réglages proposés des thèmes), evaluation.yaml (seuils, dérive)
+eval/        fenêtre figée et échantillon relu (versionnés)
+data/        bronze/ silver/ gold/ rapports/          (produit par le pipeline, non versionné)
+logs/        journaux du pipeline (collecte, qualité, thèmes)
 infra/       prometheus/ grafana/ cronicle/setup.py
 notebooks/   qualite.ipynb
-services/    api/ ingest/ quality/ themes/            (un dossier = une image Docker + ses tests)
+services/    api/ ingest/ mlflow/ quality/ themes/    (un dossier = une image Docker + ses tests)
 ```
 
 ## Adresses
@@ -65,10 +67,24 @@ services/    api/ ingest/ quality/ themes/            (un dossier = une image Do
 | Service | URL |
 |---|---|
 | API | http://localhost:8000/docs |
+| MLflow | http://localhost:5000 |
 | Cronicle | http://localhost:3012 |
 | Grafana | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
 | Uptime Kuma | http://localhost:3001 |
+
+## Modèle : versions, évaluation et dérive (MLflow)
+
+Interface : http://localhost:5000. Seuils et règle de revue dans [config/evaluation.yaml](config/evaluation.yaml),
+mode d'emploi dans [docs/mlops.md](docs/mlops.md#registre-de-versions), fiche du modèle dans
+[docs/fiche-modele.md](docs/fiche-modele.md). Promotion et retour arrière : workflow
+[promotion.yml](.github/workflows/promotion.yml).
+
+```bash
+docker compose exec themes python -m src.registre courante      # quelle version tourne, avec quels paramètres ?
+docker compose exec themes python -m src.evaluation evaluer     # code 0 réussi, 1 échec, 2 incomplet
+docker compose exec postgres psql -U why -d why -c "SELECT run_id, version_registre, verdict, publie, controle->>'raison' AS raison FROM runs ORDER BY lance_le DESC LIMIT 5;"
+```
 
 ## Mail d'alerte (optionnel)
 

@@ -8,9 +8,9 @@ BRONZE_DIR = os.getenv("BRONZE_DIR", "/data/bronze")      # items bruts JSON : <
 SILVER_DIR = os.getenv("SILVER_DIR", "/data/silver")      # articles_propres.parquet, rejets.parquet
 RAPPORTS_DIR = os.getenv("RAPPORTS_DIR", "/data/rapports")     # qualite-AAAA-MM-JJ.md
 FEEDS_FILE = os.getenv("FEEDS_FILE", "/config/sources.yml")
-COLLECTE_LOG = os.getenv("COLLECTE_LOG", "/data/logs/collecte.jsonl")
-LOG_FILE = os.getenv("LOG_FILE", "/data/logs/qualite.jsonl")
-ALERT_STATE = os.getenv("ALERT_STATE", "/data/logs/alerte_qualite.json")
+COLLECTE_LOG = os.getenv("COLLECTE_LOG", "/logs/collecte.jsonl")
+LOG_FILE = os.getenv("LOG_FILE", "/logs/qualite.jsonl")
+ALERT_STATE = os.getenv("ALERT_STATE", "/logs/alerte_qualite.json")
 
 # --- alerte mail (vide = aucun envoi) ----------------------------------------------------------
 RESEND_API_URL = "https://api.resend.com/emails"

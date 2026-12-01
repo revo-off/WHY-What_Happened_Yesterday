@@ -18,6 +18,14 @@ CREATE TABLE IF NOT EXISTS runs (
     artefacts      JSONB     -- chemin et SHA-256 des fichiers produits
 );
 
+-- Version du modèle (MLflow) et contrôle de chaque run, ajoutés après coup : rejouable sur une base existante.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS version_registre TEXT;      -- version du Model Registry utilisée
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS candidat BOOLEAN NOT NULL DEFAULT FALSE;  -- essai d'une nouvelle version
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS verdict  TEXT;              -- 'valide' | 'revue' | 'recale' | 'indetermine'
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS controle JSONB;             -- raison, seuils, dérive jour par jour
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS publie   BOOLEAN NOT NULL DEFAULT TRUE;   -- visible dans themes_courants
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS mlflow_run_id TEXT;
+
 CREATE TABLE IF NOT EXISTS embeddings (
     article_id  TEXT NOT NULL,
     modele      TEXT NOT NULL,      -- nom + révision des poids + version de fastembed
@@ -54,9 +62,10 @@ CREATE TABLE IF NOT EXISTS articles_themes (
     PRIMARY KEY (run_id, article_id)
 );
 
--- « Les thèmes du jour » : ceux du run réussi dont la fenêtre est la plus récente.
+-- « Les thèmes du jour » : ceux du run réussi et publié dont la fenêtre est la plus récente (ni recalé, ni candidat).
 CREATE OR REPLACE VIEW themes_courants AS
 SELECT t.run_id, r.fenetre_fin, t.id AS theme_id, t.nom, t.mots_cles, t.taille,
        t.titre, t.description, t.mixte, t.coherence, t.titre_methode
 FROM themes t JOIN runs r USING (run_id)
-WHERE t.run_id = (SELECT run_id FROM runs WHERE statut = 'succes' ORDER BY fenetre_fin DESC, lance_le DESC LIMIT 1);
+WHERE t.run_id = (SELECT run_id FROM runs WHERE statut = 'succes' AND publie
+                  ORDER BY fenetre_fin DESC, lance_le DESC LIMIT 1);

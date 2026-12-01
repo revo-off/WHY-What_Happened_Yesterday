@@ -1,5 +1,6 @@
 """Accès Postgres : schéma, cache d'embeddings, traçage des runs, thèmes."""
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
@@ -42,6 +43,16 @@ def noter(conn, run_id, **champs):
     colonnes = ", ".join(f"{c} = %s" for c in champs)  # noms de colonnes écrits dans le code, jamais saisis
     valeurs = [Jsonb(v) if isinstance(v, dict) else v for v in champs.values()]
     conn.execute(f"UPDATE runs SET {colonnes} WHERE run_id = %s", (*valeurs, run_id))
+
+
+def historique_derive(conn, version, fin, jours=31):
+    """[(fenetre_fin, indicateurs)] des runs de production antérieurs de cette version, recalés compris."""
+    cur = conn.execute(
+        "SELECT fenetre_fin, controle->'derive'->'indicateurs' FROM runs "
+        "WHERE statut = 'succes' AND NOT candidat AND version_registre = %s AND fenetre_fin < %s "
+        "AND fenetre_fin >= %s AND controle->'derive'->'indicateurs' IS NOT NULL",
+        (version, fin, fin - timedelta(days=jours)))
+    return cur.fetchall()
 
 
 def echec(conn, run_id, erreur):

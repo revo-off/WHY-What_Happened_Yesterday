@@ -1,0 +1,47 @@
+# Évaluation du regroupement, contrôle de chaque run et règle de dérive. Mode d'emploi : docs/mlops.md.
+# Ce fichier est joint à chaque run MLflow : on sait quelle règle s'appliquait.
+# Tous les seuils sont PROVISOIRES : à recalibrer après la première évaluation complète et une semaine de runs.
+
+# --- évaluation hors ligne : python -m src.evaluation evaluer ---------------------------------
+echantillon:                    # fichiers du dossier eval/, versionnés
+  fenetre: fenetre.parquet      # fenêtre complète d'articles, figée
+  annotations: echantillon.csv  # articles relus à la main (colonnes evenement, relecteur, relu_le)
+  relus_min: 200                # en dessous, la précision et le rappel ne sont pas jugés
+
+seuils:                         # bornes incluses, appliquées par mlflow.validate_evaluation_results
+  precision_paires: {min: 0.85}           # deux articles groupés parlent du même événement
+  rappel_paires:    {min: 0.60}           # deux articles du même événement sont groupés
+  stabilite:        {min: 0.70}           # accord (ARI) avec le regroupement obtenu sans 10 % des articles
+  part_bruit:       {min: 0.35, max: 0.60}
+  part_theme_max:   {max: 0.10}           # taille du plus gros thème / nombre d'articles
+
+stabilite:
+  tirages: 5
+  part_gardee: 0.9
+
+# --- à chaque run : verdict dans runs.verdict et en tag MLflow --------------------------------
+# Le premier qui s'applique : recale > revue > indetermine > valide.
+
+controle_run:                         # un seuil non respecté -> « recale »
+  min_articles: 400                   # en dessous, les seuils ne sont pas jugés
+  criteres: [part_bruit, part_theme_max]   # bornes : section `seuils` ci-dessus
+  recale_bloque_publication: true     # un run recalé ne remplace pas les thèmes courants
+
+# Dérive. La presse change de sujets tous les jours : un écart sur un run, ou sur une seule journée, ne dit rien.
+# DÉCLENCHEUR D'UNE REVUE : la médiane journalière d'un MÊME indicateur dépasse son maximum
+# `jours_consecutifs` jours de suite -> verdict « revue » sur le run (tag drift_verdict = ALERTE).
+# La revue : relire des thèmes, relancer l'évaluation, puis régler les paramètres et promouvoir une nouvelle version
+# (le « ré-entraînement » d'un regroupement sans poids appris). Rien n'est changé automatiquement.
+derive:
+  jours_consecutifs: 2                # jours civils, jour du run compris
+  min_runs_par_jour: 4                # un jour avec moins de runs comparés ne compte pas
+  min_articles: 400                   # un run plus petit n'est pas comparé
+  fuseau: Europe/Paris
+  # Comparaison à la référence enregistrée avec la version @champion.
+  # PSI (population stability index) : < 0,10 stable, > 0,25 changement net (repères usuels).
+  maximums:
+    psi_similarite: 0.25              # ressemblance des articles au centre de la référence (sujets traités)
+    psi_sources: 0.25                 # part de chaque source
+    psi_longueur: 0.25                # longueur des textes
+    ecart_part_bruit: 0.10            # écart absolu à la référence
+    ecart_coherence: 0.10             # écart absolu à la référence

@@ -5,3 +5,4 @@ pandas==2.3.3
 pyarrow==22.0.0
 psycopg[binary]==3.3.9
 pyyaml==6.0.3
+mlflow==3.18.0

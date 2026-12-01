@@ -28,6 +28,16 @@ class Encodeur:
         return np.array(list(self._model.embed(list(textes))), dtype=np.float32)
 
 
+class SansCache:
+    """Pour les calculs hors ligne (évaluation, comparaison) : tout est recalculé, sans Postgres."""
+
+    def lire(self, cle, ids):
+        return {}
+
+    def ecrire(self, cle, lignes):
+        pass
+
+
 def vectoriser(df, encodeur, cache):
     """df (id, texte) -> (matrice n x d de vecteurs de norme 1, nb calculés). `cache` : lire(cle, ids) / ecrire(cle, lignes)."""
     ids, textes = list(df["id"]), list(df["texte"])

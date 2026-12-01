@@ -8,8 +8,12 @@ SILVER_DIR = os.getenv("SILVER_DIR", "/data/silver")
 GOLD_DIR = os.getenv("GOLD_DIR", "/data/gold")                      # artefacts : un dossier par run
 CONFIG_FILE = os.getenv("CLUSTERING_FILE", "/config/clustering.yaml")
 FEEDS_FILE = os.getenv("FEEDS_FILE", "/config/sources.yml")          # noms lisibles des sources
-QUALITY_LOG = os.getenv("QUALITY_LOG", "/data/logs/qualite.jsonl")
-LOG_FILE = os.getenv("LOG_FILE", "/data/logs/themes.jsonl")
+EVALUATION_FILE = os.getenv("EVALUATION_FILE", "/config/evaluation.yaml")  # seuils et règle de dérive
+EVAL_DIR = os.getenv("EVAL_DIR", "/eval")                             # fenêtre figée et échantillon relu, versionnés
+MODELE_NOM = os.getenv("MODELE_NOM", "why_themes")                    # nom dans le Model Registry de MLflow
+# Le serveur MLflow est désigné par la variable standard MLFLOW_TRACKING_URI.
+QUALITY_LOG = os.getenv("QUALITY_LOG", "/logs/qualite.jsonl")
+LOG_FILE = os.getenv("LOG_FILE", "/logs/themes.jsonl")
 
 
 def noms_sources(path=None):

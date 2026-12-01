@@ -8,3 +8,5 @@ __pycache__/
 
 # tout ce que produit le pipeline (bronze, silver, gold, rapports de qualité, journaux) : pas versionné
 data/
+logs/
+eval/
