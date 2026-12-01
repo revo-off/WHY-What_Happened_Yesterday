@@ -1,0 +1,7 @@
+fastembed==0.9.1
+scikit-learn==1.9.1
+numpy==2.5.1
+pandas==2.3.3
+pyarrow==22.0.0
+psycopg[binary]==3.3.9
+pyyaml==6.0.3

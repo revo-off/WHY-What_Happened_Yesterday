@@ -3,10 +3,12 @@
     docker compose up -d --build
     python orchestration/cronicle/setup.py        # depuis l'hôte ; CRONICLE_URL / CRONICLE_USER / CRONICLE_PASSWORD
 
-Deux événements, enchaînés :
+Trois événements, enchaînés :
   1. collecte_rss     appelle http://ingest:8080/run toutes les 30 minutes (:00 et :30, Europe/Paris) -> data/bronze
   2. qualite_donnees  appelle http://quality:8080/run dès que la collecte est terminée (chaîne Cronicle, pas de
                       planning propre) -> règles R01-R11, data/silver, rapports/, mail si un contrôle est faux
+  3. themes_du_jour   appelle http://themes:8080/run après le contrôle qualité, réussi ou non (un contrôle faux
+                      n'empêche pas de produire le silver ; son résultat est noté dans le run) -> table runs, themes
 Rien à configurer à la main dans l'interface. Pas de dépendance : bibliothèque standard uniquement.
 """
 import json
@@ -71,13 +73,42 @@ QUALITE = {
     "timezone": "Europe/Paris",
     "timeout": 600,
     "retries": 0,  # inutile de relancer : le mail d'alerte n'est de toute façon envoyé qu'une fois par problème
+    "chain": "themes_du_jour",
+    "chain_error": "themes_du_jour",  # contrôle faux : les thèmes sont quand même calculés
     "multiplex": 0,
     "queue": 0,
     "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script. "
              "Mail : ALERT_MAIL_URL / ALERT_MAIL_TO dans .env.",
 }
 
-EVENTS = [QUALITE, COLLECTE]  # la cible d'une chaîne est créée avant l'événement qui la déclenche
+THEMES = {
+    "id": "themes_du_jour",
+    "title": "Thèmes du jour (après le contrôle qualité)",
+    "enabled": 1,
+    "category": "general",
+    "target": "maingrp",
+    "plugin": "urlplug",
+    "params": {
+        "method": "POST",
+        "url": "http://themes:8080/run",
+        "headers": "",
+        "data": "",
+        "timeout": "600",
+        "follow": 0,
+        "ssl_cert_bypass": 0,
+        "success_match": "",
+        "error_match": '"ok": false',  # run en échec (raison dans la table runs) : le job est rouge
+    },
+    "timing": False,  # lancé par la chaîne de qualite_donnees (ou à la main depuis l'interface)
+    "timezone": "Europe/Paris",
+    "timeout": 900,
+    "retries": 0,  # le passage suivant (30 min) refait un run complet
+    "multiplex": 0,
+    "queue": 0,
+    "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script.",
+}
+
+EVENTS = [THEMES, QUALITE, COLLECTE]  # la cible d'une chaîne est créée avant l'événement qui la déclenche
 
 
 def call(path, payload=None, session=None):
@@ -108,7 +139,7 @@ def main():
         result = call("app/update_event/v1" if exists else "app/create_event/v1", event, session)
         if result.get("code") != 0:
             sys.exit(f"échec ({event['id']}) : {result.get('description')}")
-        planning = "après chaque collecte" if not event["timing"] else "toutes les 30 min"
+        planning = "par chaînage" if not event["timing"] else "toutes les 30 min"
         print(f"événement {event['id']} {'mis à jour' if exists else 'créé'} : {planning} -> {event['params']['url']}")
 
 
