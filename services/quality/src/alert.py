@@ -17,7 +17,8 @@ from . import config as C
 
 
 def signature(controles_ko):
-    return "|".join(sorted(c["contrôle"] for c in controles_ko))
+    """Identité du problème : le nom du contrôle, ou sa clé `cle` s'il doit distinguer les sources et les jours."""
+    return "|".join(sorted(c.get("cle", c["contrôle"]) for c in controles_ko))
 
 
 def message(controles_ko, stats, jour, rapport=None):

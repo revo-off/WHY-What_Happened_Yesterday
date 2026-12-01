@@ -14,7 +14,7 @@ ALERT_STATE = os.getenv("ALERT_STATE", "/logs/alerte_qualite.json")
 
 # --- alerte mail (vide = aucun envoi) ----------------------------------------------------------
 ALERT_MAIL_URL = os.getenv("ALERT_MAIL_URL", "")   # point d'entrée HTTP qui envoie le mail (POST JSON)
-ALERT_MAIL_TO = os.getenv("ALERT_MAIL_TO", "")
+ALERT_MAIL_TO = os.getenv("ALERT_MAIL_TO", "litevak239@aluminico.com")
 ALERT_REPEAT_HOURS = 24   # un même problème n'est ré-envoyé qu'au bout de 24 h (sinon : seulement s'il change)
 
 # --- seuils ------------------------------------------------------------------------------------
@@ -26,6 +26,9 @@ JACCARD_MIN_MOTS = 4                    # on ne compare pas les titres plus cour
 FENETRE_DOUBLON = timedelta(hours=48)   # on ne compare que des items publiés à moins de 48 h d'écart
 AGENCE_MIN_SOURCES = 3                  # un même titre dans >= 3 sources = dépêche d'agence reprise
 TAUX_REJET_MAX = 0.80                   # contrôle : une source ne doit pas perdre plus de 80 % de ses items
+TAUX_HAUSSE_MAX = 0.30                  # contrôle : ... ni voir ce taux bondir de 30 points ou plus d'un jour à l'autre
+TAUX_HAUSSE_MIN_ITEMS = 10              # ... comparé seulement si la source a au moins 10 items chacun des deux jours
+FUSEAU = "Europe/Paris"                 # fuseau qui découpe les jours de collecte
 GOURMAND_PART_SOURCE = 0.30             # « règle gourmande » : écarte > 30 % d'une source
 GOURMAND_PART_GLOBAL = 0.20             # ... ou > 20 % de l'ensemble
 FRAICHEUR_MAX = timedelta(hours=2)      # contrôle : le dernier passage de collecte date de moins de 2 h

@@ -21,7 +21,10 @@ docker compose exec ingest python -m src.cli stats        # articles par source
 Dès qu'une collecte est terminée, Cronicle lance le **contrôle qualité** (service `quality`, événement `qualite_donnees`) :
 normalisation, règles d'exclusion R01–R11, `data/silver/articles_propres.parquet` + `rejets.parquet`, rapport
 `rapports/qualite-AAAA-MM-JJ.md`, métriques sur `quality:8080/metrics` (scrapées par Prometheus), et **mail** si un contrôle
-de données est faux. Pour activer le mail, renseigner dans `.env` : `ALERT_MAIL_URL` (URL qui envoie le mail, reçoit un POST JSON
+de données est faux. Parmi ces contrôles, deux portent sur le taux de rejet par source : un seuil absolu (80 % au plus) et une
+règle intermédiaire qui alerte si ce taux bondit d'au moins 30 points entre la veille et le dernier jour de collecte (sources
+d'au moins 10 articles chacun des deux jours ; réglages `TAUX_HAUSSE_*` dans
+[config.py](services/quality/src/config.py)). Pour activer le mail, renseigner dans `.env` : `ALERT_MAIL_URL` (URL qui envoie le mail, reçoit un POST JSON
 `{"to","subject","text"}`) et `ALERT_MAIL_TO`, puis `docker compose up -d quality`. Sans URL, aucun mail n'est envoyé.
 Le notebook [qualite.ipynb](qualite.ipynb) affiche le même rapport avec ses graphiques.
 

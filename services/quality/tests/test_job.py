@@ -119,6 +119,59 @@ def test_taux_de_rejet_trop_haut_est_detecte(monde):
     assert not taux["ok"] and taux["détail"] == "z"
 
 
+def _jour(source, jour, total, rejetes):
+    """`total` items collectés le `jour` de novembre 2026, dont `rejetes` rejetés (date future)."""
+    return [item(source, f"j{jour}n{n}", publie=f"2026-{'12' if n < rejetes else '11'}-{jour}T09:00:00+00:00",
+                 recupere_le=f"2026-11-{jour}T10:00:00+00:00") for n in range(total)]
+
+
+def _hausse():
+    df, _ = _etat()
+    return checks.controle_hausse(df)
+
+
+@pytest.mark.parametrize("veille, jour, ok", [
+    (1, 6, False),   # 10 % -> 60 %
+    (5, 8, False),   # +30 points pile
+    (1, 3, True),    # +20 points
+    (8, 1, True),    # baisse
+])
+def test_hausse_brutale_du_taux_de_rejet(monde, veille, jour, ok):
+    _, ecrire = monde
+    ecrire(_jour("z", 29, 10, veille) + _jour("z", 30, 10, jour))
+
+    res = _hausse()
+
+    assert res["ok"] is ok
+    assert ok or res["détail"] == f"z : {veille * 10}% → {jour * 10}% (collecte du 2026-11-30)"
+
+
+@pytest.mark.parametrize("items", [
+    _jour("z", 29, 9, 0) + _jour("z", 30, 10, 10),     # trop peu d'items la veille
+    _jour("z", 29, 10, 0) + _jour("z", 30, 9, 9),      # trop peu d'items le jour même
+    _jour("z", 28, 10, 0) + _jour("z", 30, 10, 10),    # pas de collecte la veille
+], ids=["veille_trop_petite", "jour_trop_petit", "veille_absente"])
+def test_hausse_non_comparable_n_alerte_pas(monde, items):
+    _, ecrire = monde
+    ecrire(items)
+    res = _hausse()
+    assert res["ok"] and res["valeur"] == "non comparable"
+
+
+def test_hausse_brutale_envoie_un_mail_et_une_autre_source_en_renvoie_un(monde, mails):
+    _, ecrire = monde
+    t0 = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    ecrire(_jour("y", 29, 10, 0) + _jour("y", 30, 10, 5))
+    df, st = _etat()
+    assert alert.alerter([checks.controle_hausse(df)], st, "j", maintenant=t0) == "envoye"
+    assert alert.alerter([checks.controle_hausse(df)], st, "j", maintenant=t0) == "deja_signale"
+
+    ecrire(_jour("z", 29, 10, 0) + _jour("z", 30, 10, 5))
+    df, st = _etat()
+    assert alert.alerter([checks.controle_hausse(df)], st, "j", maintenant=t0) == "envoye"
+    assert "z : 0% → 50%" in mails[-1][1]
+
+
 def test_collecte_perimee_ou_absente(monde):
     df, st = _etat()
     vieux = checks.controles(df, st, {"ts": "2026-11-30T05:00:00+00:00", "echecs": 0}, configurees={"a", "b"},

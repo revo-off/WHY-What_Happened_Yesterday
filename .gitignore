@@ -2,11 +2,11 @@
 data/
 __pycache__/
 *.pyc
-./venv
-venv/
 .pytest_cache/
 .ruff_cache/
 docs/
+.venv/
+venv/
 
 # collecte : le contenu est produit par le collecteur, pas versionné
 logs/*
