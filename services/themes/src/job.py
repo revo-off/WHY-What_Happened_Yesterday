@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import cluster, data, embeddings, naming, store
+from . import cluster, data, embeddings, naming, store, titres
 from . import config as C
 
 BIBLIOTHEQUES = ("fastembed", "onnxruntime", "scikit-learn", "numpy", "pandas")
@@ -52,11 +52,14 @@ def derniere_qualite(path=None):
 def ecrire_artefacts(dossier, df, labels, themes, resume):
     """entree.parquet, affectations.parquet, themes.json, run.json. Renvoie {nom: {chemin, sha256}}."""
     dossier.mkdir(parents=True, exist_ok=True)
-    df[["id", "source", "lien", "titre", "extrait", "publie_le"]].to_parquet(dossier / "entree.parquet", index=False)
+    df[["id", "source", "lien", "titre", "extrait", "publie_le", "heure_connue"]].to_parquet(
+        dossier / "entree.parquet", index=False)
     pd.DataFrame({"article_id": df["id"], "theme": labels}).to_parquet(dossier / "affectations.parquet", index=False)
     (dossier / "themes.json").write_text(json.dumps(
-        [{"theme": t["theme"], "nom": t["nom"], "mots_cles": t["mots_cles"], "taille": len(t["articles"]),
-          "titres": [a[2] for a in t["articles"]]} for t in themes], ensure_ascii=False, indent=2), encoding="utf-8")
+        [{"theme": t["theme"], "titre": t["titre"], "description": t["description"], "titre_methode": t["titre_methode"],
+          "coherence": t["coherence"], "mixte": t["mixte"], "nom": t["nom"], "mots_cles": t["mots_cles"],
+          "sources": t["sources"], "taille": len(t["articles"]), "titres": [a[2] for a in t["articles"]]}
+         for t in themes], ensure_ascii=False, indent=2), encoding="utf-8")
     (dossier / "run.json").write_text(json.dumps(resume, ensure_ascii=False, indent=2), encoding="utf-8")
     return {p.name: {"chemin": p.as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
             for p in sorted(dossier.iterdir())}
@@ -94,11 +97,14 @@ def executer(fin=None, conn=None, encodeur=None):
                    "embeddings_en_cache": len(df) - calcules}
         noms = naming.nommer(list(df["texte"]), labels, cfg["nommage"]["mots_cles"], cfg["nommage"]["mots_nom"])
 
+        fiches = titres.habiller(df, labels, vecteurs, noms, C.noms_sources(), cfg["nommage"])
+        mesures.update(themes_mixtes=sum(f["mixte"] for f in fiches.values()),
+                       coherence_moyenne=round(sum(f["coherence"] for f in fiches.values()) / max(len(fiches), 1), 3))
         themes = []
         for c, info in noms.items():
             articles = [(r.id, r.source, r.titre, r.lien, r.publie_le.to_pydatetime())
                         for r in df[labels == c].itertuples()]
-            themes.append({"theme": c, **info, "articles": articles})
+            themes.append({"theme": c, **info, **fiches[c], "articles": articles})
         themes.sort(key=lambda t: -len(t["articles"]))
 
         resume = {"run_id": run_id, "fenetre_debut": debut.isoformat(), "fenetre_fin": fin.isoformat(),

@@ -35,6 +35,7 @@ def preparer(brut):
     })
     # flux sans date (Le Parisien) : jour lu dans le lien du flux, uniquement quand publie_le est absent
     manque = df["publie_utc"].isna()
+    df["heure_connue"] = ~manque  # False : date lue dans le lien (jour seul, minuit UTC), pas une heure de publication
     df.loc[manque, "publie_utc"] = pd.to_datetime(df.loc[manque, "lien"].map(date_depuis_lien), utc=True, errors="coerce")
     repares = sum(corriger_encodage(t) != t or corriger_encodage(r) != r for t, r in zip(brut["titre"], brut["resume"]))
     return df, int(repares)
@@ -74,14 +75,14 @@ def tracer(df, item_id, base=None):
 
 
 def ecrire_sorties(df, rapport_md, jour, silver=None, rapports=None):
-    """articles_propres.parquet, rejets.parquet (silver) et rapports/qualite-<jour>.md.
+    """articles_propres.parquet, rejets.parquet (silver) et data/rapports/qualite-<jour>.md.
     Contrat : titre, extrait court, lien, date, source — aucune donnée personnelle (ni auteur, ni payload)."""
     silver, rapports = Path(silver or C.SILVER_DIR), Path(rapports or C.RAPPORTS_DIR)
     silver.mkdir(parents=True, exist_ok=True)
     rapports.mkdir(parents=True, exist_ok=True)
     propres = df[df["regle"].isna()]
     rejets = df[df["regle"].notna()]
-    propres[["id", "source", "lien", "titre", "resume", "publie_utc", "brut_path"]].rename(
+    propres[["id", "source", "lien", "titre", "resume", "publie_utc", "heure_connue", "brut_path"]].rename(
         columns={"resume": "extrait", "publie_utc": "publie_le"}).to_parquet(silver / "articles_propres.parquet", index=False)
     rejets[["id", "source", "lien", "titre", "regle", "doublon_de", "brut_path"]].to_parquet(silver / "rejets.parquet", index=False)
     chemin = rapports / f"qualite-{jour}.md"

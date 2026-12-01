@@ -66,6 +66,19 @@ def test_executer_de_bout_en_bout(monde):
     assert (tmp / "rapports" / res["rapport"]).read_text(encoding="utf-8").startswith("# Rapport de qualité")
 
 
+def test_flux_sans_date_lue_dans_le_lien_heure_inconnue(monde):
+    """Le Parisien : pas de date dans le flux, mais le lien finit par -JJ-MM-AAAA-ID.php. Jour seul : l'heure n'est pas connue."""
+    tmp, ecrire = monde
+    ecrire([item("p", 1, publie=None, lien="https://p.fr/sujet-30-11-2026-ABCDEF123.php")])
+
+    res = job.executer()
+
+    assert res["gardes"] == 4 and res["rejets_par_regle"] == {"R06_date_future": 1}
+    propres = pd.read_parquet(tmp / "data" / "silver" / "articles_propres.parquet").set_index("id")
+    assert not propres.loc["p1", "heure_connue"] and propres.loc["p1", "publie_le"] == pd.Timestamp("2026-11-30T00:00:00Z")
+    assert propres.loc[["a1", "a2", "b1"], "heure_connue"].all()
+
+
 def test_sorties_ne_contiennent_aucune_donnee_personnelle(monde):
     tmp, ecrire = monde
     ecrire([item("a", 9, payload={"author": "Jeanne Dupont"})])
@@ -73,7 +86,7 @@ def test_sorties_ne_contiennent_aucune_donnee_personnelle(monde):
     job.executer()
 
     propres = pd.read_parquet(tmp / "data" / "silver" / "articles_propres.parquet")
-    assert list(propres.columns) == ["id", "source", "lien", "titre", "extrait", "publie_le", "brut_path"]
+    assert list(propres.columns) == ["id", "source", "lien", "titre", "extrait", "publie_le", "heure_connue", "brut_path"]
     assert "Jeanne Dupont" not in propres.to_json()
 
 

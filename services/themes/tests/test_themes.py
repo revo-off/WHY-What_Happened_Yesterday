@@ -2,8 +2,10 @@
 
 Le modèle est téléchargé au premier passage (~220 Mo). Les tests de base de données demandent TEST_DATABASE_URL.
 """
+import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -137,10 +139,38 @@ def test_run_complet_trace(conn, silver, encodeur):
     assert conn.execute("SELECT sum(taille) FROM themes WHERE run_id = %s", (un["run_id"],)).fetchone()[0] == \
         conn.execute("SELECT count(*) FROM articles_themes WHERE run_id = %s", (un["run_id"],)).fetchone()[0]
 
+    # titre et description : en base, dans themes.json, et la cohérence est suivie dans les métriques du run
+    lignes = conn.execute("SELECT titre, description, titre_methode, coherence, mixte FROM themes "
+                          "WHERE run_id = %s", (un["run_id"],)).fetchall()
+    assert len(lignes) == un["nb_themes"]
+    for titre, description, methode, coherence, mixte in lignes:
+        assert titre and len(titre) <= 70 and methode in ("groupe", "repli") and 0 <= coherence <= 1
+        assert "articles dans 1 source (s), publiés le 30/11 vers 09 h 00" in description and "Mots-clés :" in description
+    assert metriques["themes_mixtes"] == sum(m for *_, m in lignes) and "coherence_moyenne" in metriques
+    fichier = json.loads((Path(C.GOLD_DIR) / un["run_id"] / "themes.json").read_text(encoding="utf-8"))
+    assert {t["titre"] for t in fichier} == {ligne[0] for ligne in lignes}
+    assert all({"titre", "description", "mixte", "coherence", "sources", "nom", "mots_cles"} <= set(t) for t in fichier)
+
     deux = job.executer(FIN, conn, encodeur)  # rejoué : cache utilisé, mêmes entrées, mêmes thèmes
     assert deux["embeddings_calcules"] == 0 and deux["nb_themes"] == un["nb_themes"]
     assert conn.execute("SELECT count(DISTINCT hash_entree) FROM runs").fetchone()[0] == 1
     assert {r[0] for r in conn.execute("SELECT run_id FROM themes_courants")} == {deux["run_id"]}
+
+
+def test_schema_ajoute_titre_et_description_a_une_base_existante(conn):
+    """La base de production a été créée avant titre/description : init() doit les ajouter sans rien casser."""
+    store.init(conn)
+    conn.execute("DROP VIEW themes_courants")
+    conn.execute("ALTER TABLE themes DROP COLUMN titre, DROP COLUMN description, DROP COLUMN titre_methode, "
+                 "DROP COLUMN coherence, DROP COLUMN mixte")
+    conn.execute("INSERT INTO runs (run_id, fenetre_fin, statut) VALUES ('ancien', now(), 'succes')")
+    conn.execute("INSERT INTO themes (run_id, nom, mots_cles, taille) VALUES ('ancien', 'a · b', '{a,b}', 3)")
+
+    store.init(conn)
+    store.init(conn)  # rejouable
+
+    titre, mixte = conn.execute("SELECT titre, mixte FROM themes_courants").fetchone()
+    assert titre is None and mixte is False  # l'ancien thème est conservé, sans titre
 
 
 def test_run_en_echec_trace_sans_remplacer_les_themes(conn, silver, encodeur):

@@ -19,6 +19,8 @@ def charger_fenetre(silver_dir, fin, heures):
     df = pd.read_parquet(Path(silver_dir) / "articles_propres.parquet")
     debut = fin - timedelta(hours=heures)
     df = df[(df["publie_le"] > debut) & (df["publie_le"] <= fin)].sort_values("id").reset_index(drop=True)
+    if "heure_connue" not in df:  # silver écrit avant l'ajout de la colonne
+        df["heure_connue"] = True
     df["texte"] = [texte(t, e) for t, e in zip(df["titre"], df["extrait"])]
     return df, debut
 

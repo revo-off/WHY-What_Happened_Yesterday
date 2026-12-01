@@ -12,4 +12,15 @@ regroupement:
 
 nommage:
   mots_cles: 8                 # mots-clés conservés par thème
-  mots_nom: 3                  # les premiers forment le nom
+  mots_nom: 3                  # les premiers forment le nom (champ `nom`, conservé tel quel)
+  # Titre et description (services/themes/src/titres.py, sans modèle de langage)
+  titre_max_car: 70            # longueur maximale du titre
+  couverture_min: 0.4          # un groupe de mots du titre doit être dans au moins 40 % des articles du thème
+  couverture_titre_seul: 0.6   # un nom propre d'au moins 2 mots couvrant 60 % suffit ; sinon deux groupes
+  fusion_perte_max: 0.10       # « Marion » + « Marion Wagon » : on garde le plus long s'il perd moins de 10 points
+  fusion_perte_nom_max: 0.35   # idem pour un nom propre complet (« Antoine Dupont » remplace « Dupont »)
+  coherence_min: 0.5           # en dessous, le thème est marqué « mixte » (sujets variés)
+  description_max_car: 160
+  sources_max: 4               # sources citées dans la description
+  mots_cles_description: 5
+  fuseau: Europe/Paris         # heures affichées dans la description

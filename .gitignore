@@ -1,16 +1,11 @@
 .env
-data/
+.venv/
+venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
 docs/
-.venv/
-venv/
 
-# collecte : le contenu est produit par le collecteur, pas versionné
-logs/*
-!logs/.gitkeep
-# rapports de qualité : générés à chaque passage (archivés sur disque, pas dans git)
-rapports/*
-!rapports/.gitkeep
+# tout ce que produit le pipeline (bronze, silver, gold, rapports de qualité, journaux) : pas versionné
+data/

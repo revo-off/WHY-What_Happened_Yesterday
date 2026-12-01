@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS themes (
     taille    INTEGER NOT NULL
 );
 
+-- Titre et description (services/themes/src/titres.py) ajoutés après coup : rejouable sur une base existante.
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS titre         TEXT;
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS description   TEXT;
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS titre_methode TEXT;     -- 'groupe' (groupes de mots) | 'repli' (titre d'article)
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS coherence     REAL;     -- part des articles qui contiennent un groupe du titre
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS mixte         BOOLEAN NOT NULL DEFAULT FALSE;  -- cohérence sous le seuil
+
 -- Les articles en bruit n'ont pas de ligne ici (ils sont dans l'artefact affectations.parquet).
 CREATE TABLE IF NOT EXISTS articles_themes (
     run_id     TEXT NOT NULL REFERENCES runs ON DELETE CASCADE,
@@ -49,6 +56,7 @@ CREATE TABLE IF NOT EXISTS articles_themes (
 
 -- « Les thèmes du jour » : ceux du run réussi dont la fenêtre est la plus récente.
 CREATE OR REPLACE VIEW themes_courants AS
-SELECT t.run_id, r.fenetre_fin, t.id AS theme_id, t.nom, t.mots_cles, t.taille
+SELECT t.run_id, r.fenetre_fin, t.id AS theme_id, t.nom, t.mots_cles, t.taille,
+       t.titre, t.description, t.mixte, t.coherence, t.titre_methode
 FROM themes t JOIN runs r USING (run_id)
 WHERE t.run_id = (SELECT run_id FROM runs WHERE statut = 'succes' ORDER BY fenetre_fin DESC, lance_le DESC LIMIT 1);

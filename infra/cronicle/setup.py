@@ -1,12 +1,12 @@
 """Planning de la collecte et du contrôle qualité, décrit en code. Idempotent : crée les événements Cronicle ou les met à jour.
 
     docker compose up -d --build
-    python orchestration/cronicle/setup.py        # depuis l'hôte ; CRONICLE_URL / CRONICLE_USER / CRONICLE_PASSWORD
+    python infra/cronicle/setup.py        # depuis l'hôte ; CRONICLE_URL / CRONICLE_USER / CRONICLE_PASSWORD
 
 Trois événements, enchaînés :
   1. collecte_rss     appelle http://ingest:8080/run toutes les 30 minutes (:00 et :30, Europe/Paris) -> data/bronze
   2. qualite_donnees  appelle http://quality:8080/run dès que la collecte est terminée (chaîne Cronicle, pas de
-                      planning propre) -> règles R01-R11, data/silver, rapports/, mail si un contrôle est faux
+                      planning propre) -> règles R01-R11, data/silver, data/rapports/, mail si un contrôle est faux
   3. themes_du_jour   appelle http://themes:8080/run après le contrôle qualité, réussi ou non (un contrôle faux
                       n'empêche pas de produire le silver ; son résultat est noté dans le run) -> table runs, themes
 Rien à configurer à la main dans l'interface. Pas de dépendance : bibliothèque standard uniquement.
@@ -48,7 +48,7 @@ COLLECTE = {
     "multiplex": 0,
     "queue": 0,
     "chain": "qualite_donnees",  # la collecte terminée avec succès déclenche le contrôle qualité
-    "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script.",
+    "notes": "Géré par infra/cronicle/setup.py : ne pas modifier à la main, relancer le script.",
 }
 
 QUALITE = {
@@ -77,7 +77,7 @@ QUALITE = {
     "chain_error": "themes_du_jour",  # contrôle faux : les thèmes sont quand même calculés
     "multiplex": 0,
     "queue": 0,
-    "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script. "
+    "notes": "Géré par infra/cronicle/setup.py : ne pas modifier à la main, relancer le script. "
              "Mail (Resend) : RESEND_API_KEY / ALERT_MAIL_TO dans .env.",
 }
 
@@ -105,7 +105,7 @@ THEMES = {
     "retries": 0,  # le passage suivant (30 min) refait un run complet
     "multiplex": 0,
     "queue": 0,
-    "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script.",
+    "notes": "Géré par infra/cronicle/setup.py : ne pas modifier à la main, relancer le script.",
 }
 
 EVENTS = [THEMES, QUALITE, COLLECTE]  # la cible d'une chaîne est créée avant l'événement qui la déclenche

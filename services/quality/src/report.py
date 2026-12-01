@@ -45,7 +45,7 @@ def md_table(d):
 
 
 def markdown(st, controles, titre, repares=0):
-    """Rapport archivé (rapports/qualite-AAAA-MM-JJ.md)."""
+    """Rapport archivé (data/rapports/qualite-AAAA-MM-JJ.md)."""
     e, g, r = st["entrees"], st["gardes"], st["rejetes"]
     part = (lambda n: f"{n / e:.1%}") if e else (lambda n: "n/a")
     top = st["top_regles"][st["top_regles"] > 0].rename("rejetés").rename_axis("règle").to_frame()

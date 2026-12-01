@@ -1,124 +1,94 @@
 # WHY — What Happened Yesterday
 
-Pipeline médaillon (bronze/silver/gold) des articles de la veille issus de flux RSS de presse française.
+Pipeline médaillon des articles de presse française de la veille (flux RSS) : **bronze** (JSON bruts) → **silver** (articles propres) → **gold** (thèmes).
+
+## Démarrer
 
 ```bash
-cp .env.example .env              # puis changer les mots de passe
-docker compose up -d --build
-python orchestration/cronicle/setup.py   # une fois : planifie la collecte toutes les 30 min dans Cronicle (idempotent)
-```
-
-La collecte tourne ensuite seule (service `ingest` + Cronicle, `restart: unless-stopped`) : items bruts JSON dans `data/bronze/<source>/`,
-journaux JSON dans `logs/collecte.jsonl`, état des sources dans la table Postgres `sources`.
-
-```bash
-docker compose exec ingest python -m src.cli run          # lancer une collecte à la main (relançable : zéro doublon)
-docker compose exec ingest python -m src.cli status       # état par source ; code 2 si au moins une dort
-docker compose exec ingest python -m src.cli reactivate lemonde   # réveiller une source mise en sommeil (3 échecs de suite)
-docker compose exec ingest python -m src.cli stats        # articles par source
-```
-
-Dès qu'une collecte est terminée, Cronicle lance le **contrôle qualité** (service `quality`, événement `qualite_donnees`) :
-normalisation, règles d'exclusion R01–R11, `data/silver/articles_propres.parquet` + `rejets.parquet`, rapport
-`rapports/qualite-AAAA-MM-JJ.md`, métriques sur `quality:8080/metrics` (scrapées par Prometheus), et **mail** si un contrôle
-
-de données est faux. Parmi ces contrôles, deux portent sur le taux de rejet par source : un seuil absolu (80 % au plus) et une
-règle intermédiaire qui alerte si ce taux bondit d'au moins 30 points entre la veille et le dernier jour de collecte (sources
-d'au moins 10 articles chacun des deux jours ; réglages `TAUX_HAUSSE_*` dans
-[config.py](services/quality/src/config.py)). Pour activer le mail, renseigner dans `.env` : `ALERT_MAIL_URL` (URL qui envoie le mail, reçoit un POST JSON
-`{"to","subject","text"}`) et `ALERT_MAIL_TO`, puis `docker compose up -d quality`. Sans URL, aucun mail n'est envoyé.
-Le notebook [qualite.ipynb](qualite.ipynb) affiche le même rapport avec ses graphiques.
-
-```bash
-docker compose exec quality python -c "from src import job; print(job.executer())"   # lancer un contrôle à la main
-```
-
-Après le contrôle qualité, Cronicle lance les **thèmes du jour** (service `themes`, événement `themes_du_jour`) :
-embeddings des articles des dernières 24 h (en cache), regroupement HDBSCAN paramétré par
-[config/clustering.yaml](config/clustering.yaml), nommage par mots-clés. Chaque run est tracé dans la table `runs`
-(données, modèle, paramètres, métriques, artefacts sous `data/gold/<run_id>/`).
-
-```bash
-docker compose exec themes python -m src.job                                                   # lancer un run à la main
-docker compose exec postgres psql -U why -d why -c "SELECT nom, taille, run_id FROM themes_courants ORDER BY taille DESC;"
-```
-
-### Comparer les approches de regroupement
-
-[comparer.py](services/themes/comparer.py) compare KMeans, HDBSCAN (`leaf`, `eom`), PCA + HDBSCAN et BERTopic sur les mêmes
-articles. Il ne modifie ni la base ni les thèmes en production. Depuis la racine du projet :
-
-```bash
-docker compose up -d --build themes        # à refaire après toute modification du script
-docker compose run --rm themes bash        # conteneur temporaire ; les commandes suivantes s'y lancent
+cp .env.example .env                    # puis changer les mots de passe
+docker compose up -d --build            # tous les services
+python infra/cronicle/setup.py          # planifie la chaîne dans Cronicle (idempotent, à relancer après un changement)
+docker compose ps                       # tout doit être "healthy"
 ```
 
 ```bash
-# BERTopic (facultatif, installation longue, perdue en quittant le conteneur ; sans lui, l'approche est ignorée)
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements-compare.txt
-
-python comparer.py                                        # tableau et premiers thèmes de chaque approche
-python comparer.py --themes 0                             # tableau seul
-python comparer.py --grille                               # effet des paramètres de HDBSCAN
-python comparer.py --themes 3 --titres 40 --stabilite 0   # lire les titres des plus gros thèmes
-python comparer.py --export /data/comparaison             # un CSV par approche (colonne `juste` à annoter)
-
-# deux modèles d'embeddings (le second est téléchargé, environ 1 Go)
-HF_HUB_OFFLINE=0 python comparer.py --themes 0 --modele sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 --modele sentence-transformers/paraphrase-multilingual-mpnet-base-v2
+docker compose down                     # arrêter (les données restent)
+docker compose logs -f themes           # suivre un service (ingest, quality, themes, cronicle…)
+docker compose up -d --build quality    # reconstruire et relancer un seul service
 ```
 
-**Pour comparer sur des données identiques**, partir de l'entrée enregistrée par un run :
+## Lancer la chaîne à la main
+
+Dans l'ordre (c'est ce que fait Cronicle) :
 
 ```bash
-python comparer.py --entree /data/gold/<run_id>/entree.parquet
+docker compose exec ingest  python -m src.cli run                        # 1. collecte  -> data/bronze
+docker compose exec quality python -c "from src import job; print(job.executer())"   # 2. qualité -> data/silver, data/rapports
+docker compose exec themes  python -m src.job                            # 3. thèmes    -> data/gold, Postgres
 ```
 
-Sans `--entree`, le script prend les 24 h qui finissent au dernier article connu : les chiffres changent donc après chaque
-collecte. Les identifiants de run se lisent avec `SELECT run_id, nb_articles FROM runs ORDER BY lance_le DESC;`. La
-première ligne affichée donne l'empreinte de l'entrée : deux résultats ne se comparent que si elle est identique.
+Autres commandes utiles :
 
-Colonnes du tableau :
+```bash
+docker compose exec ingest python -m src.cli status        # état des sources (code 2 si l'une dort)
+docker compose exec ingest python -m src.cli reactivate lemonde
+docker compose exec ingest python -m src.cli stats         # articles par source
+docker compose exec postgres psql -U why -d why -c "SELECT titre, taille, mixte FROM themes_courants ORDER BY taille DESC;"
+```
 
-| Colonne | Signification |
-|---|---|
-| `themes`, `mediane`, `max` | nombre de thèmes, taille médiane et maximale (en articles) |
-| `bruit` | part des articles sans thème |
-| `silhouette` | séparation des thèmes, de -1 à 1, bruit exclu |
-| `cohesion` | similarité moyenne d'un article au centre de son thème, bruit exclu |
-| `multi` | part des thèmes couverts par au moins 2 sources |
-| `stabilite` | accord entre le résultat complet et celui obtenu sans 10 % des articles (1 = identique) |
-| `duree` | secondes pour un regroupement |
+## Cronicle
+
+Interface : http://localhost:3012 (admin / admin, à changer). Le planning est dans [infra/cronicle/setup.py](infra/cronicle/setup.py),
+pas dans l'interface : modifier le fichier puis relancer `python infra/cronicle/setup.py`.
+
+| Événement | Quand | Appelle |
+|---|---|---|
+| `collecte_rss` | toutes les 30 min (:00 et :30) | `ingest` → `POST /run` |
+| `qualite_donnees` | après la collecte | `quality` → `POST /run` |
+| `themes_du_jour` | après la qualité | `themes` → `POST /run` |
+
+Lancer tout de suite : Cronicle → *Schedule* → `collecte_rss` → **Run Now** (les deux suivants s'enchaînent seuls). Un job est rouge
+si le service répond `"ok": false` (contrôle de données faux, run en échec).
+
+## Organisation
+
+```
+config/      sources.yml (flux RSS), clustering.yaml (réglages des thèmes)
+data/        bronze/ silver/ gold/ rapports/ logs/    (produit par le pipeline, non versionné)
+infra/       prometheus/ grafana/ cronicle/setup.py
+notebooks/   qualite.ipynb
+services/    api/ ingest/ quality/ themes/            (un dossier = une image Docker + ses tests)
+```
+
+## Adresses
 
 | Service | URL |
 |---|---|
-| API FastAPI | http://localhost:8000/docs |
+| API | http://localhost:8000/docs |
+| Cronicle | http://localhost:3012 |
 | Grafana | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
-| Cronicle | http://localhost:3012 (admin/admin, à changer) |
 | Uptime Kuma | http://localhost:3001 |
 
-Sources et état des flux : [config/sources.yml](config/sources.yml).
+## Mail d'alerte (optionnel)
 
-Docs : [données](docs/donnees.md) · [pièges des flux](docs/pieges_flux.md) · [qualité](docs/qualite.md). Sonde de santé : `GET http://ingest:8080/status` (503 si une source dort), à brancher dans Uptime Kuma.
+Dans `.env` : `RESEND_API_KEY`, `ALERT_MAIL_FROM`, `ALERT_MAIL_TO`, puis `docker compose up -d quality`. Sans clé, aucun mail.
 
-Depuis le terminal PowerShell pour acceder à la base Postgres (mot de passe dans `.env`), puis taper les commandes SQL :
-```bash
-docker compose exec postgres psql -U why -d why
-```
-
-puis executer les commandes SQL suivantes pour voir les tables et les données :
+## Tests
 
 ```bash
-\l                              -- lister les bases
-\dt                             -- lister les tables (sources, schema_migrations)
-\d sources                      -- structure de la table sources
-SELECT id, actif, echecs_consecutifs, derniere_reussite, derniere_erreur FROM sources ORDER BY id;
-SELECT * FROM schema_migrations;
-\q                              -- quitter;
+cd services/quality && pytest            # idem ingest, themes, api
 ```
-ou directement depuis le terminal PowerShell :
+
+Les tests avec base (`ingest`, `themes`) demandent `TEST_DATABASE_URL` vers une base **jetable** (ils suppriment des tables) :
 
 ```bash
-docker compose exec postgres psql -U why -d why -c "SELECT id, actif, echecs_consecutifs FROM sources;"
+docker run -d --rm --name why-test-pg -p 55432:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=why_test postgres:16-alpine
+TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/why_test pytest
 ```
+
+## Détails
+
+- **Titres des thèmes** : groupes de mots tirés des articles, sans LLM — [titres.py](services/themes/src/titres.py), seuils dans [config/clustering.yaml](config/clustering.yaml).
+- **Comparer des regroupements** : [services/themes/comparer.py](services/themes/comparer.py) (`docker compose run --rm themes bash`, puis `python comparer.py --help`).
+- **Règles de qualité R01–R11** : [rules.py](services/quality/src/rules.py) ; rapport quotidien dans `data/rapports/`.

@@ -50,12 +50,15 @@ def echec(conn, run_id, erreur):
 
 def publier(conn, run_id, themes, **champs):
     """Thèmes, affectations et passage en 'succes' dans une seule transaction : jamais de run à moitié écrit.
-    `themes` : [{"nom", "mots_cles", "articles": [(id, source, titre, lien, publie_le)]}]."""
+    `themes` : [{"nom", "mots_cles", "titre", "description", "titre_methode", "coherence", "mixte",
+    "articles": [(id, source, titre, lien, publie_le)]}]."""
     with conn.transaction():
         for th in themes:
             theme_id = conn.execute(
-                "INSERT INTO themes (run_id, nom, mots_cles, taille) VALUES (%s, %s, %s, %s) RETURNING id",
-                (run_id, th["nom"], th["mots_cles"], len(th["articles"]))).fetchone()[0]
+                "INSERT INTO themes (run_id, nom, mots_cles, taille, titre, description, titre_methode, coherence, mixte) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (run_id, th["nom"], th["mots_cles"], len(th["articles"]), th["titre"], th["description"],
+                 th["titre_methode"], th["coherence"], th["mixte"])).fetchone()[0]
             with conn.cursor() as cur:
                 cur.executemany(
                     "INSERT INTO articles_themes (run_id, article_id, theme_id, source, titre, lien, publie_le) "

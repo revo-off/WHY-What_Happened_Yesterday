@@ -9,7 +9,6 @@ services:
       TZ: ${TZ}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
     ports: ["5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -26,11 +25,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       FEEDS_FILE: /config/sources.yml
       ARTICLES_DIR: /data/bronze
-      LOG_FILE: /logs/collecte.jsonl
+      LOG_FILE: /data/logs/collecte.jsonl
     volumes:
       - ./config:/config:ro
       - ./data:/data
-      - ./logs:/logs
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
@@ -38,7 +36,7 @@ services:
       interval: 30s
       retries: 3
 
-  # Contrôle qualité : normalise, applique les règles R01-R11, écrit data/silver + rapports/, alerte par mail.
+  # Contrôle qualité : normalise, applique les règles R01-R11, écrit data/silver + data/rapports/, alerte par mail.
   # Déclenché par Cronicle juste après chaque collecte (POST http://quality:8080/run). Port non publié.
   quality:
     build: ./services/quality
@@ -47,25 +45,23 @@ services:
       TZ: ${TZ}
       BRONZE_DIR: /data/bronze
       SILVER_DIR: /data/silver
-      RAPPORTS_DIR: /rapports
+      RAPPORTS_DIR: /data/rapports
       FEEDS_FILE: /config/sources.yml
-      COLLECTE_LOG: /logs/collecte.jsonl
-      LOG_FILE: /logs/qualite.jsonl
-      ALERT_STATE: /logs/alerte_qualite.json
+      COLLECTE_LOG: /data/logs/collecte.jsonl
+      LOG_FILE: /data/logs/qualite.jsonl
+      ALERT_STATE: /data/logs/alerte_qualite.json
       RESEND_API_KEY: ${RESEND_API_KEY:-}   # à renseigner dans .env ; vide = aucun mail envoyé
       ALERT_MAIL_FROM: ${ALERT_MAIL_FROM:-}
       ALERT_MAIL_TO: ${ALERT_MAIL_TO:-}
     volumes:
       - ./config:/config:ro
       - ./data:/data
-      - ./rapports:/rapports
-      - ./logs:/logs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=3)"]
       interval: 30s
       retries: 3
 
-  # Thèmes du jour : vectorise, regroupe et nomme les articles propres des dernières 24 h, trace le run (table runs).
+  # Thèmes du jour : vectorise, regroupe, titre et décrit (sans LLM) les articles propres des dernières 24 h, trace le run (table runs).
   # Déclenché par Cronicle après le contrôle qualité (POST http://themes:8080/run). Port non publié.
   themes:
     build: ./services/themes
@@ -76,12 +72,12 @@ services:
       SILVER_DIR: /data/silver
       GOLD_DIR: /data/gold
       CLUSTERING_FILE: /config/clustering.yaml
-      QUALITY_LOG: /logs/qualite.jsonl
-      LOG_FILE: /logs/themes.jsonl
+      FEEDS_FILE: /config/sources.yml           # noms lisibles des sources dans les descriptions de thèmes
+      QUALITY_LOG: /data/logs/qualite.jsonl
+      LOG_FILE: /data/logs/themes.jsonl
     volumes:
       - ./config:/config:ro
       - ./data:/data
-      - ./logs:/logs
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
@@ -102,7 +98,7 @@ services:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
     volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
     ports: ["9090:9090"]
 
@@ -130,11 +126,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - grafanadata:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
     ports: ["3000:3000"]
     depends_on: [prometheus, postgres]
 
-  # Planificateur. Le planning n'est pas dans l'UI mais dans orchestration/cronicle/setup.py (idempotent).
+  # Planificateur. Le planning n'est pas dans l'UI mais dans infra/cronicle/setup.py (idempotent).
   cronicle:
     image: soulteary/cronicle:latest  # image communautaire (pas d'image officielle) : à épingler
     restart: unless-stopped
