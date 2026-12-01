@@ -1,9 +1,9 @@
 """Contrôles de données : des faits vérifiés sur les vraies données (pas du test de code).
 
-Assertions maison plutôt qu'un outil dédié (Great Expectations, Soda...) : 9 faits simples, aucune dépendance
+Assertions maison plutôt qu'un outil dédié (Great Expectations, Soda...) : 10 faits simples, aucune dépendance
 de plus, et chaque contrôle renvoie une valeur chiffrée qu'on publie telle quelle en métrique et dans le mail.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -24,6 +24,43 @@ def sources_configurees(path=None):
 
 def controle(nom, valeur, seuil, ok, detail=""):
     return {"contrôle": nom, "valeur": valeur, "seuil": seuil, "ok": bool(ok), "détail": detail}
+
+
+def hausses_rejet(df):
+    """Évolution du taux de rejet par source entre le dernier jour de collecte et la veille.
+
+    Le jour est celui de la collecte (un item sans date de publication compte aussi). Les sources qui n'ont pas
+    TAUX_HAUSSE_MIN_ITEMS items chacun des deux jours sont ignorées : sur 3 articles, un rejet ne dit rien.
+    Renvoie (dernier jour ou None, DataFrame indexé par source : veille, jour, hausse)."""
+    d = df.assign(date=df["recupere_utc"].dt.tz_convert(C.FUSEAU).dt.date, rejete=df["regle"].notna())
+    d = d[d["recupere_utc"].notna()]
+    vide = pd.DataFrame(columns=["veille", "jour", "hausse"], dtype=float)
+    if d.empty:
+        return None, vide
+    jour = d["date"].max()
+
+    def taux(date):
+        g = d[d["date"] == date].groupby("source")["rejete"].agg(["size", "mean"])
+        return g.loc[g["size"] >= C.TAUX_HAUSSE_MIN_ITEMS, "mean"]
+
+    t = pd.concat({"veille": taux(jour - timedelta(days=1)), "jour": taux(jour)}, axis=1, join="inner")
+    return jour, t.assign(hausse=t["jour"] - t["veille"]) if len(t) else vide
+
+
+def controle_hausse(df):
+    """Règle intermédiaire, sous le seuil absolu TAUX_REJET_MAX : le taux d'une source bondit d'un jour à l'autre."""
+    jour, t = hausses_rejet(df)
+    # arrondi : 0.4 - 0.1 vaut 0.30000000000000004, et 0.8 - 0.5 un peu moins que 0.3
+    brusques = t[t["hausse"].round(6) >= C.TAUX_HAUSSE_MAX].sort_index()
+    detail = ", ".join(f"{s} : {r.veille:.0%} → {r.jour:.0%}" for s, r in brusques.iterrows())
+    res = controle("Pas de hausse brutale du taux de rejet d'un jour à l'autre",
+                   f"{t['hausse'].max() * 100:+.0f} pts" if len(t) else "non comparable",
+                   f"< +{C.TAUX_HAUSSE_MAX * 100:.0f} pts", brusques.empty,
+                   f"{detail} (collecte du {jour})" if detail else "")
+    if detail:
+        # clé d'alerte : une autre source ou un autre jour = nouveau problème, donc nouveau mail
+        res["cle"] = f"{res['contrôle']}:{jour}:{','.join(brusques.index)}"
+    return res
 
 
 def controles(df, stats, dernier, configurees=None, maintenant=None):
@@ -50,6 +87,7 @@ def controles(df, stats, dernier, configurees=None, maintenant=None):
         controle(f"Extraits <= {C.EXTRAIT_MAX} caractères", n_long, 0, n_long == 0),
         controle("Taux de rejet max par source", f"{taux_max:.0%}", f"<= {C.TAUX_REJET_MAX:.0%}",
                  not trop_rejetees, ", ".join(trop_rejetees)),
+        controle_hausse(df),
         controle("Aucune source muette (0 item gardé)", len(muettes), 0, not muettes, ", ".join(muettes)),
     ]
     if dernier is None:

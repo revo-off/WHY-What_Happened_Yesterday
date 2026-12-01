@@ -29,6 +29,9 @@ JACCARD_MIN_MOTS = 4                    # on ne compare pas les titres plus cour
 FENETRE_DOUBLON = timedelta(hours=48)   # on ne compare que des items publiés à moins de 48 h d'écart
 AGENCE_MIN_SOURCES = 3                  # un même titre dans >= 3 sources = dépêche d'agence reprise
 TAUX_REJET_MAX = 0.80                   # contrôle : une source ne doit pas perdre plus de 80 % de ses items
+TAUX_HAUSSE_MAX = 0.30                  # contrôle : ... ni voir ce taux bondir de 30 points ou plus d'un jour à l'autre
+TAUX_HAUSSE_MIN_ITEMS = 10              # ... comparé seulement si la source a au moins 10 items chacun des deux jours
+FUSEAU = "Europe/Paris"                 # fuseau qui découpe les jours de collecte
 GOURMAND_PART_SOURCE = 0.30             # « règle gourmande » : écarte > 30 % d'une source
 GOURMAND_PART_GLOBAL = 0.20             # ... ou > 20 % de l'ensemble
 FRAICHEUR_MAX = timedelta(hours=2)      # contrôle : le dernier passage de collecte date de moins de 2 h
