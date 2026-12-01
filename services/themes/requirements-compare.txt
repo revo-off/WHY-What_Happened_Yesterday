@@ -1,0 +1,5 @@
+# Seulement pour comparer.py : BERTopic n'est pas dans l'image de production (il tire PyTorch, très lourd).
+# Sous Linux, installer d'abord PyTorch en version CPU, sinon pip télécharge la version GPU :
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+bertopic==0.17.4

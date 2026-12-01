@@ -43,6 +43,53 @@ docker compose exec themes python -m src.job                                    
 docker compose exec postgres psql -U why -d why -c "SELECT nom, taille, run_id FROM themes_courants ORDER BY taille DESC;"
 ```
 
+### Comparer les approches de regroupement
+
+[comparer.py](services/themes/comparer.py) compare KMeans, HDBSCAN (`leaf`, `eom`), PCA + HDBSCAN et BERTopic sur les mêmes
+articles. Il ne modifie ni la base ni les thèmes en production. Depuis la racine du projet :
+
+```bash
+docker compose up -d --build themes        # à refaire après toute modification du script
+docker compose run --rm themes bash        # conteneur temporaire ; les commandes suivantes s'y lancent
+```
+
+```bash
+# BERTopic (facultatif, installation longue, perdue en quittant le conteneur ; sans lui, l'approche est ignorée)
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-compare.txt
+
+python comparer.py                                        # tableau et premiers thèmes de chaque approche
+python comparer.py --themes 0                             # tableau seul
+python comparer.py --grille                               # effet des paramètres de HDBSCAN
+python comparer.py --themes 3 --titres 40 --stabilite 0   # lire les titres des plus gros thèmes
+python comparer.py --export /data/comparaison             # un CSV par approche (colonne `juste` à annoter)
+
+# deux modèles d'embeddings (le second est téléchargé, environ 1 Go)
+HF_HUB_OFFLINE=0 python comparer.py --themes 0 --modele sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 --modele sentence-transformers/paraphrase-multilingual-mpnet-base-v2
+```
+
+**Pour comparer sur des données identiques**, partir de l'entrée enregistrée par un run :
+
+```bash
+python comparer.py --entree /data/gold/<run_id>/entree.parquet
+```
+
+Sans `--entree`, le script prend les 24 h qui finissent au dernier article connu : les chiffres changent donc après chaque
+collecte. Les identifiants de run se lisent avec `SELECT run_id, nb_articles FROM runs ORDER BY lance_le DESC;`. La
+première ligne affichée donne l'empreinte de l'entrée : deux résultats ne se comparent que si elle est identique.
+
+Colonnes du tableau :
+
+| Colonne | Signification |
+|---|---|
+| `themes`, `mediane`, `max` | nombre de thèmes, taille médiane et maximale (en articles) |
+| `bruit` | part des articles sans thème |
+| `silhouette` | séparation des thèmes, de -1 à 1, bruit exclu |
+| `cohesion` | similarité moyenne d'un article au centre de son thème, bruit exclu |
+| `multi` | part des thèmes couverts par au moins 2 sources |
+| `stabilite` | accord entre le résultat complet et celui obtenu sans 10 % des articles (1 = identique) |
+| `duree` | secondes pour un regroupement |
+
 | Service | URL |
 |---|---|
 | API FastAPI | http://localhost:8000/docs |
