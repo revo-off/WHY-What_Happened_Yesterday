@@ -21,8 +21,9 @@ docker compose exec ingest python -m src.cli stats        # articles par source
 Dès qu'une collecte est terminée, Cronicle lance le **contrôle qualité** (service `quality`, événement `qualite_donnees`) :
 normalisation, règles d'exclusion R01–R11, `data/silver/articles_propres.parquet` + `rejets.parquet`, rapport
 `rapports/qualite-AAAA-MM-JJ.md`, métriques sur `quality:8080/metrics` (scrapées par Prometheus), et **mail** si un contrôle
-de données est faux. Pour activer le mail, renseigner dans `.env` : `ALERT_MAIL_URL` (URL qui envoie le mail, reçoit un POST JSON
-`{"to","subject","text"}`) et `ALERT_MAIL_TO`, puis `docker compose up -d quality`. Sans URL, aucun mail n'est envoyé.
+de données est faux. Le mail part par [Resend](https://resend.com/emails) (on y voit aussi les envois) : renseigner dans `.env`
+`RESEND_API_KEY`, `ALERT_MAIL_TO` et, avec un domaine vérifié, `ALERT_MAIL_FROM`, puis `docker compose up -d --build quality`.
+Sans clé, aucun mail n'est envoyé. Un même problème n'est renvoyé qu'au bout de 24 h.
 Le notebook [qualite.ipynb](qualite.ipynb) affiche le même rapport avec ses graphiques.
 
 ```bash

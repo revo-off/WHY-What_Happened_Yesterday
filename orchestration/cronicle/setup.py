@@ -78,7 +78,7 @@ QUALITE = {
     "multiplex": 0,
     "queue": 0,
     "notes": "Géré par orchestration/cronicle/setup.py : ne pas modifier à la main, relancer le script. "
-             "Mail : ALERT_MAIL_URL / ALERT_MAIL_TO dans .env.",
+             "Mail (Resend) : RESEND_API_KEY / ALERT_MAIL_TO dans .env.",
 }
 
 THEMES = {

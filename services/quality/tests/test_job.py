@@ -28,7 +28,7 @@ def monde(tmp_path, monkeypatch):
            "ALERT_STATE": tmp_path / "logs" / "alerte.json", "FEEDS_FILE": tmp_path / "sources.yml"}
     for k, v in cfg.items():
         monkeypatch.setattr(C, k, str(v))
-    monkeypatch.setattr(C, "ALERT_MAIL_URL", "")
+    monkeypatch.setattr(C, "RESEND_API_KEY", "")
     monkeypatch.setattr(C, "ALERT_MAIL_TO", "equipe@exemple.fr")
 
     (tmp_path / "logs").mkdir()
@@ -133,7 +133,7 @@ def test_collecte_perimee_ou_absente(monde):
 def mails(monkeypatch):
     envoyes = []
     monkeypatch.setattr(alert, "envoyer", lambda sujet, corps: envoyes.append((sujet, corps)))
-    monkeypatch.setattr(C, "ALERT_MAIL_URL", "https://mail.exemple/send")
+    monkeypatch.setattr(C, "RESEND_API_KEY", "re_test")
     return envoyes
 
 
@@ -141,7 +141,7 @@ def _ko(*noms):
     return [{"contrôle": n, "valeur": 1, "seuil": 0, "ok": False, "détail": "d"} for n in noms]
 
 
-def test_pas_de_mail_sans_url(monde):
+def test_pas_de_mail_sans_cle(monde):
     df, st = _etat()
     assert alert.alerter(_ko("Aucune date future"), st, "2026-11-30") == "non_configure"
 
@@ -172,7 +172,7 @@ def test_mail_renvoye_si_le_probleme_change_ou_apres_24h_ou_apres_retour_a_la_no
 
 def test_echec_d_envoi_ne_plante_pas_et_ne_memorise_pas(monde, monkeypatch):
     df, st = _etat()
-    monkeypatch.setattr(C, "ALERT_MAIL_URL", "https://mail.exemple/send")
+    monkeypatch.setattr(C, "RESEND_API_KEY", "re_test")
 
     def casse(*a):
         raise RuntimeError("HTTP 500")
@@ -181,3 +181,27 @@ def test_echec_d_envoi_ne_plante_pas_et_ne_memorise_pas(monde, monkeypatch):
     assert alert.alerter(_ko("A"), st, "j").startswith("echec_envoi")
     monkeypatch.setattr(alert, "envoyer", lambda *a: None)
     assert alert.alerter(_ko("A"), st, "j") == "envoye"      # pas « déjà signalé » : le premier mail n'était pas parti
+
+
+def test_envoyer_appelle_l_api_resend(monkeypatch):
+    appels = []
+
+    class Reponse:
+        ok, status_code, text = True, 200, ""
+
+    monkeypatch.setattr(alert.requests, "post", lambda url, **kw: appels.append((url, kw)) or Reponse())
+    monkeypatch.setattr(C, "RESEND_API_KEY", "re_test")
+    monkeypatch.setattr(C, "ALERT_MAIL_FROM", "WHY <alerte@exemple.fr>")
+    monkeypatch.setattr(C, "ALERT_MAIL_TO", "a@exemple.fr, b@exemple.fr")
+
+    alert.envoyer("sujet", "corps")
+
+    url, kw = appels[0]
+    assert url == "https://api.resend.com/emails"
+    assert kw["headers"] == {"Authorization": "Bearer re_test"}
+    assert kw["json"] == {"from": "WHY <alerte@exemple.fr>", "to": ["a@exemple.fr", "b@exemple.fr"],
+                          "subject": "sujet", "text": "corps"}
+
+    Reponse.ok, Reponse.status_code, Reponse.text = False, 403, "domain is not verified"
+    with pytest.raises(RuntimeError, match="403.*not verified"):
+        alert.envoyer("sujet", "corps")
