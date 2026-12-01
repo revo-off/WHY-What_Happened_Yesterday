@@ -61,7 +61,9 @@ def test_executer_de_bout_en_bout(monde):
     propres = pd.read_parquet(tmp / "data" / "silver" / "articles_propres.parquet")
     rejets = pd.read_parquet(tmp / "data" / "silver" / "rejets.parquet")
     assert len(propres) == 3 and rejets["regle"].tolist() == ["R06_date_future"]
-    assert (tmp / "rapports" / "qualite-2026-11-30.md").read_text(encoding="utf-8").startswith("# Rapport de qualité")
+    # le rapport porte la date du jour d'exécution, pas celle des données : on ne fige pas de date dans le test
+    assert res["rapport"] == f"qualite-{datetime.now(timezone.utc):%Y-%m-%d}.md"
+    assert (tmp / "rapports" / res["rapport"]).read_text(encoding="utf-8").startswith("# Rapport de qualité")
 
 
 def test_sorties_ne_contiennent_aucune_donnee_personnelle(monde):
