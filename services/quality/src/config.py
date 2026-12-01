@@ -13,8 +13,11 @@ LOG_FILE = os.getenv("LOG_FILE", "/logs/qualite.jsonl")
 ALERT_STATE = os.getenv("ALERT_STATE", "/logs/alerte_qualite.json")
 
 # --- alerte mail (vide = aucun envoi) ----------------------------------------------------------
-ALERT_MAIL_URL = os.getenv("ALERT_MAIL_URL", "")   # point d'entrée HTTP qui envoie le mail (POST JSON)
-ALERT_MAIL_TO = os.getenv("ALERT_MAIL_TO", "litevak239@aluminico.com")
+RESEND_API_URL = "https://api.resend.com/emails"
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+# onboarding@resend.dev : expéditeur de test, ne livre qu'à l'adresse du compte Resend
+ALERT_MAIL_FROM = os.getenv("ALERT_MAIL_FROM") or "WHY <onboarding@resend.dev>"
+ALERT_MAIL_TO = os.getenv("ALERT_MAIL_TO", "")     # destinataires, séparés par des virgules
 ALERT_REPEAT_HOURS = 24   # un même problème n'est ré-envoyé qu'au bout de 24 h (sinon : seulement s'il change)
 
 # --- seuils ------------------------------------------------------------------------------------

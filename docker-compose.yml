@@ -52,7 +52,8 @@ services:
       COLLECTE_LOG: /logs/collecte.jsonl
       LOG_FILE: /logs/qualite.jsonl
       ALERT_STATE: /logs/alerte_qualite.json
-      ALERT_MAIL_URL: ${ALERT_MAIL_URL:-}   # à renseigner dans .env ; vide = aucun mail envoyé
+      RESEND_API_KEY: ${RESEND_API_KEY:-}   # à renseigner dans .env ; vide = aucun mail envoyé
+      ALERT_MAIL_FROM: ${ALERT_MAIL_FROM:-}
       ALERT_MAIL_TO: ${ALERT_MAIL_TO:-}
     volumes:
       - ./config:/config:ro

@@ -1,8 +1,8 @@
 """Alerte par mail quand un contrôle de données est faux.
 
-Le mail part via une URL HTTP (ALERT_MAIL_URL, dans .env) qui reçoit un POST JSON :
-    {"to": ALERT_MAIL_TO, "subject": "...", "text": "..."}
-Adapter `envoyer()` si le service de mail attend un autre format. Sans URL : rien n'est envoyé, le statut le dit.
+Le mail part via l'API Resend (https://resend.com), avec RESEND_API_KEY, ALERT_MAIL_FROM et ALERT_MAIL_TO
+(plusieurs destinataires séparés par des virgules), dans .env. Sans clé ou sans destinataire : rien n'est envoyé,
+le statut le dit.
 
 Anti-bruit : on n'envoie qu'à la première apparition d'un problème, quand l'ensemble des contrôles faux change,
 ou au bout de ALERT_REPEAT_HOURS. Un problème permanent ne produit donc pas un mail toutes les 30 minutes.
@@ -36,10 +36,20 @@ def message(controles_ko, stats, jour, rapport=None):
     return sujet, "\n".join(lignes)
 
 
+def _destinataires():
+    return [a.strip() for a in C.ALERT_MAIL_TO.split(",") if a.strip()]
+
+
 def envoyer(sujet, corps):
-    """POST JSON vers ALERT_MAIL_URL. Lève une exception si le service répond une erreur."""
-    resp = requests.post(C.ALERT_MAIL_URL, json={"to": C.ALERT_MAIL_TO, "subject": sujet, "text": corps}, timeout=15)
-    resp.raise_for_status()
+    """Envoie le mail par l'API Resend. Lève une exception si Resend répond une erreur."""
+    resp = requests.post(
+        C.RESEND_API_URL,
+        headers={"Authorization": f"Bearer {C.RESEND_API_KEY}"},
+        json={"from": C.ALERT_MAIL_FROM, "to": _destinataires(), "subject": sujet, "text": corps},
+        timeout=15,
+    )
+    if not resp.ok:  # le corps de la réponse dit pourquoi (domaine non vérifié, clé invalide...)
+        raise RuntimeError(f"Resend HTTP {resp.status_code}: {resp.text}")
 
 
 def _lire_etat():
@@ -65,7 +75,7 @@ def alerter(controles_ko, stats, jour, rapport=None, maintenant=None):
         if etat.get("signature"):
             _ecrire_etat("", maintenant)  # retour à la normale : une récidive alertera de nouveau
         return "aucun_probleme"
-    if not C.ALERT_MAIL_URL:
+    if not C.RESEND_API_KEY or not _destinataires():
         return "non_configure"
     if etat.get("signature") == sig:
         try:
