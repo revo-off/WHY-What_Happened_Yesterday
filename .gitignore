@@ -5,7 +5,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
-docs/
 
 # tout ce que produit le pipeline (bronze, silver, gold, rapports de qualité, journaux) : pas versionné
 data/
