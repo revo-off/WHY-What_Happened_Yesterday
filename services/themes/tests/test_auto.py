@@ -14,6 +14,7 @@ def pile(dossier, tmp_path, monkeypatch):  # noqa: F811
     """Un champion en service et un clustering.yaml modifiable ; `lancer` imite le run `--candidat`."""
     regles = yaml.safe_load((tmp_path / "evaluation.yaml").read_text(encoding="utf-8"))
     regles.update(promotion_auto={"active": True, "marge_f1": 0.01}, controle_run={"min_articles": 20})
+    regles["seuils"]["rappel_paires"] = {"min": 0.5}  # le F1 demande la précision et le rappel
     (tmp_path / "evaluation.yaml").write_text(yaml.safe_dump(regles), encoding="utf-8")
     monkeypatch.setattr(C, "CONFIG_FILE", str(tmp_path / "clustering.yaml"))
 
