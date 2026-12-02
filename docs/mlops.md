@@ -273,6 +273,24 @@ Aucun de ces déclencheurs ne crée de version tout seul : la décision reste hu
 | application du champion au run suivant | décision et lancement d'un retour arrière |
 | tests du circuit à chaque PR (une fois le code poussé) | déploiement d'un changement de code (`docker compose up -d --build`) |
 
+## Nouvelle version automatique
+
+Après chaque run normal, [auto.py](../services/themes/src/auto.py) compare la configuration (paramètres de
+`clustering.yaml`, poids d'embeddings, code) à celles déjà connues. Des articles différents ne créent pas de version.
+
+1. Configuration nouvelle et fenêtre d'au moins `min_articles` : un run `--candidat` enregistre une version.
+2. Elle est évaluée sur l'échantillon relu ; le champion aussi, si la candidate réussit.
+3. Elle devient `champion` seulement si son run est `valide`, si elle **passe tous les seuils** et, quand le champion
+   les passe aussi, si son F1 le dépasse d'au moins `marge_f1`.
+
+La décision est notée dans le tag `decision_auto` de la version et dans le journal (`themes_promotion`). Chaque
+configuration n'est jugée qu'une fois : après avoir complété l'échantillon ou changé un seuil, promouvoir par la CI ou à
+la main. Un échec de cette étape (`themes_promotion_erreur`) n'annule pas le run.
+
+Réglage : section `promotion_auto` de [evaluation.yaml](../config/evaluation.yaml) (`active: false` pour couper).
+Après une modification du code, reconstruire l'image : `docker compose up -d --build themes`. Après une promotion,
+`config/clustering.yaml` correspond au champion ; après un retour arrière, l'aligner à la main.
+
 ## Promotion par la CI et retour arrière
 
 Le workflow [promotion.yml](../.github/workflows/promotion.yml) se lance à la main : GitHub → Actions → « Promotion du
