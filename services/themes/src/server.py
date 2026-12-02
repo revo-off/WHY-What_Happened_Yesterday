@@ -8,7 +8,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import auto, job
+from . import job
 
 _run_lock = threading.Lock()
 
@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
         if not _run_lock.acquire(blocking=False):
             return self._send(409, {"ok": False, "erreur": "un run est déjà en cours"})
         try:
-            self._send(200, auto.apres_run(job.executer()))
+            self._send(200, job.executer())
         except Exception as ex:  # noqa: BLE001 - on répond toujours, Cronicle doit voir l'échec
             job.log(evt="themes_erreur", niveau="ERROR", erreur=f"{type(ex).__name__}: {ex}")
             self._send(500, {"ok": False, "erreur": f"{type(ex).__name__}: {ex}"})

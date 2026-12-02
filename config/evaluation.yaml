@@ -19,13 +19,6 @@ stabilite:
   tirages: 5
   part_gardee: 0.9
 
-# --- après chaque run : nouvelle version si la configuration (paramètres, embeddings, code) a changé ---
-# Elle ne devient champion que si elle passe tous les seuils ci-dessus et, quand le champion les passe aussi,
-# si son F1 (précision et rappel par paires) le dépasse d'au moins `marge_f1`.
-promotion_auto:
-  active: true
-  marge_f1: 0.01
-
 # --- à chaque run : verdict dans runs.verdict et en tag MLflow --------------------------------
 # Le premier qui s'applique : recale > revue > indetermine > valide.
 

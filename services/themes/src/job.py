@@ -168,11 +168,7 @@ def main():
     if args.fin:
         fin = datetime.fromisoformat(args.fin.replace("Z", "+00:00"))
         fin = fin if fin.tzinfo else fin.replace(tzinfo=timezone.utc)
-    sortie = executer(fin, candidat=args.candidat)
-    if not args.candidat and fin is None:  # ni un essai ni un rejeu
-        from . import auto  # ici pour éviter l'import circulaire
-        auto.apres_run(sortie)
-    raise SystemExit(0 if sortie["ok"] else 1)
+    raise SystemExit(0 if executer(fin, candidat=args.candidat)["ok"] else 1)
 
 
 if __name__ == "__main__":
